@@ -102,7 +102,7 @@ export const shoppingService = {
 };
 
 export const recipeService = {
-  getAll: () => api.get('/recipes/'),
+  getAll: (params) => api.get('/recipes/', { params }),
   get: (id) => api.get(`/recipes/${id}/`),
   create: (data) => api.post('/recipes/', data),
   update: (id, data) => api.patch(`/recipes/${id}/`, data),

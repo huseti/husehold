@@ -11,7 +11,7 @@ import RecipeDetail from '../components/RecipeDetail';
 import AddToShoppingDialog from '../components/AddToShoppingDialog';
 import RecipeImportModal from '../components/RecipeImportModal';
 import GearIcon from '../components/icons/gearIcon';
-import { SearchIcon, FilterIcon } from '../components/icons/searchIcons';
+import { SearchIcon, FilterIcon, SortIcon } from '../components/icons/searchIcons';
 import { localizedName } from '../utils/localized';
 import { pillStyle } from '../utils/colorContrast';
 import { useRevalidate } from '../services/apiCache';
@@ -21,6 +21,40 @@ import EmptyState from '../components/EmptyState';
 import { RecipesMenuIcon } from '../components/icons/navIcons';
 import TitleIcon from '../components/TitleIcon';
 import { useSheetDismiss } from '../hooks/useSheetDismiss';
+
+const SORT_OPTIONS = ['name_asc', 'name_desc', 'rating_desc', 'rating_asc', 'cooked_desc', 'cooked_asc'];
+const DEFAULT_SORT = 'name_asc';
+const SORT_STORAGE_KEY = 'recipes.sort';
+
+function loadSort() {
+  try {
+    const stored = localStorage.getItem(SORT_STORAGE_KEY);
+    return SORT_OPTIONS.includes(stored) ? stored : DEFAULT_SORT;
+  } catch {
+    return DEFAULT_SORT;
+  }
+}
+
+// Compares two recipes for the chosen sort. Unrated recipes always go last
+// (there's nothing to rank them by); never-cooked ones count as "cooked
+// longest ago" -- first for cooked_asc, last for cooked_desc. Ties fall back
+// to the name, A-Z.
+function compareRecipes(a, b, sort, collator) {
+  const byName = collator.compare(a.title, b.title);
+  const [field, dir] = sort.split('_');
+  const sign = dir === 'asc' ? 1 : -1;
+  if (field === 'name') return sign * byName;
+  if (field === 'rating') {
+    const ra = a.average_rating;
+    const rb = b.average_rating;
+    if (ra === null || rb === null) return (ra === null) - (rb === null) || byName;
+    return sign * (ra - rb) || byName;
+  }
+  // ISO dates (YYYY-MM-DD) compare correctly as strings; '' = never cooked.
+  const ca = a.last_cooked_date || '';
+  const cb = b.last_cooked_date || '';
+  return sign * (ca < cb ? -1 : ca > cb ? 1 : 0) || byName;
+}
 
 export default function Recipes() {
   const { t, i18n } = useTranslation();
@@ -35,6 +69,11 @@ export default function Recipes() {
   const [search, setSearch] = useState('');
   const [labelFilter, setLabelFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [sort, setSort] = useState(loadSort);
+  const changeSort = (value) => {
+    setSort(value);
+    try { localStorage.setItem(SORT_STORAGE_KEY, value); } catch { /* per-device nicety only */ }
+  };
 
   // mode: null | { type: 'view', id } | { type: 'edit', recipe|null, draft? }
   const [mode, setMode] = useState(null);
@@ -48,8 +87,7 @@ export default function Recipes() {
   useRevalidate(() => loadRecipes().catch(() => {}));
 
   const loadRecipes = async () => {
-    const response = await recipeService.getAll();
-    setRecipes(response.data.results || []);
+    setRecipes(await fetchAllPages(recipeService));
   };
 
   const loadIngredients = async () => {
@@ -74,14 +112,15 @@ export default function Recipes() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const collator = new Intl.Collator(i18n.language, { sensitivity: 'base', numeric: true });
     return recipes.filter((r) => {
       if (labelFilter && !r.labels.includes(Number(labelFilter))) return false;
       if (categoryFilter && !r.categories.includes(Number(categoryFilter))) return false;
       if (!q) return true;
       return r.title.toLowerCase().includes(q)
         || r.ingredients.some((i) => i.ingredient_name.toLowerCase().includes(q));
-    });
-  }, [recipes, search, labelFilter, categoryFilter]);
+    }).sort((a, b) => compareRecipes(a, b, sort, collator));
+  }, [recipes, search, labelFilter, categoryFilter, sort, i18n.language]);
 
   const viewing = mode?.type === 'view' ? recipes.find((r) => r.id === mode.id) : null;
 
@@ -209,6 +248,17 @@ export default function Recipes() {
             <select value={labelFilter} onChange={(e) => setLabelFilter(e.target.value)} className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg">
               <option value="">{t('recipes.allLabels')}</option>
               {labels.map((l) => <option key={l.id} value={l.id}>{localizedName(l, i18n.language)}</option>)}
+            </select>
+          </div>
+          <div className="relative w-full sm:w-auto sm:flex-none min-w-0">
+            <SortIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-eucalyptus-600 pointer-events-none" />
+            <select
+              value={sort}
+              onChange={(e) => changeSort(e.target.value)}
+              aria-label={t('recipes.sortLabel')}
+              className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg"
+            >
+              {SORT_OPTIONS.map((option) => <option key={option} value={option}>{t(`recipes.sort.${option}`)}</option>)}
             </select>
           </div>
         </div>

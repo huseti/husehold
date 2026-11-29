@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   cookingPlanEntryService, cookingPlanConfigService, mealCategoryService, labelService, recipeService,
-  taskInstanceService, calendarEventService,
+  taskInstanceService, calendarEventService, fetchAllPages,
 } from '../services/api';
 import Navbar from '../components/Navbar';
 import CookingEntryCard from '../components/CookingEntryCard';
@@ -93,8 +93,7 @@ export default function CookingPlan() {
   }, [rangeStart, rangeEnd]);
 
   const loadRecipes = async () => {
-    const response = await recipeService.getAll();
-    setRecipes(response.data.results || []);
+    setRecipes(await fetchAllPages(recipeService));
   };
 
   useEffect(() => {

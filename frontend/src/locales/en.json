@@ -164,6 +164,15 @@
     "searchPlaceholder": "Search recipes or ingredients...",
     "allCategories": "All meals",
     "allLabels": "All labels",
+    "sortLabel": "Sort order",
+    "sort": {
+      "name_asc": "Name A–Z",
+      "name_desc": "Name Z–A",
+      "rating_desc": "Best rated",
+      "rating_asc": "Worst rated",
+      "cooked_desc": "Recently cooked",
+      "cooked_asc": "Not cooked in a while"
+    },
     "empty": "No recipes yet — add your first one!",
     "noMatches": "No recipes match your filters.",
     "notRatedYet": "Not rated yet",

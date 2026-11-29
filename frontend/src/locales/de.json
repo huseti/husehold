@@ -164,6 +164,15 @@
     "searchPlaceholder": "Rezepte oder Zutaten suchen...",
     "allCategories": "Alle Mahlzeiten",
     "allLabels": "Alle Labels",
+    "sortLabel": "Sortierung",
+    "sort": {
+      "name_asc": "Name A–Z",
+      "name_desc": "Name Z–A",
+      "rating_desc": "Beste Bewertung",
+      "rating_asc": "Schlechteste Bewertung",
+      "cooked_desc": "Kürzlich gekocht",
+      "cooked_asc": "Lange nicht gekocht"
+    },
     "empty": "Noch keine Rezepte — füg das erste hinzu!",
     "noMatches": "Keine Rezepte passen zu deinen Filtern.",
     "notRatedYet": "Noch nicht bewertet",
