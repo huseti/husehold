@@ -533,6 +533,9 @@
     "googleCalendarSyncNow": "Sync now",
     "googleCalendarSyncNowResult": "Synced {{count}} event(s).",
     "googleCalendarSyncNowFailed": "Sync failed. Please try again.",
+    "googleCalendarFailingSince": "Sync has been failing since {{time}}.",
+    "googleCalendarNeedsReconnect": "Google revoked access, please reconnect.",
+    "googleCalendarReconnect": "Reconnect",
     "serviceStatus": "Connected Services",
     "serviceStatusHint": "Read-only overview of the optional external services configured via the server's .env file -- keys themselves aren't shown or editable here.",
     "serviceEmail": "Email (Brevo)",
@@ -568,7 +571,8 @@
       "voucher_expiring_soon": "Voucher expiring within 30 days",
       "packing_trip_tomorrow": "Packing trip starting tomorrow",
       "shopping_purchased": "Shopping was done (items checked off)",
-      "shopping_items_added": "New items added to a shopping list"
+      "shopping_items_added": "New items added to a shopping list",
+      "calendar_sync_failed": "Google Calendar sync stopped working"
     },
     "enablePushOnDevice": "Enable push notifications on this device",
     "pushEnabling": "Enabling...",

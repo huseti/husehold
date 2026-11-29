@@ -713,6 +713,7 @@ class NotificationPreference(models.Model):
         ('packing_trip_tomorrow', 'Packing trip starting tomorrow'),
         ('shopping_purchased', 'Shopping purchased'),
         ('shopping_items_added', 'New shopping list items'),
+        ('calendar_sync_failed', 'Google Calendar sync failing'),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notification_preferences')
@@ -821,6 +822,13 @@ class GoogleCalendarLink(AuditableMixin):
     refresh_token = models.CharField(max_length=512, blank=True)
     sync_enabled = models.BooleanField(default=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
+    # Failure tracking (see services/google_calendar.sync) -- all reset on
+    # the next successful run. failing_since marks the start of the current
+    # outage and doubles as the dedup key for the one-time
+    # calendar_sync_failed notification, so each new outage notifies again.
+    consecutive_failures = models.PositiveIntegerField(default=0)
+    failing_since = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=50, blank=True)
 
     @classmethod
     def load(cls):
@@ -830,6 +838,17 @@ class GoogleCalendarLink(AuditableMixin):
     @property
     def is_connected(self):
         return bool(self.refresh_token)
+
+    @property
+    def needs_reconnect(self):
+        """Google rejected the refresh token -- retrying won't help, only
+        going through the consent screen again will."""
+        return self.last_error == 'invalid_grant'
+
+    def clear_failure_state(self):
+        self.consecutive_failures = 0
+        self.failing_since = None
+        self.last_error = ''
 
     def __str__(self):
         return 'Google Calendar link'

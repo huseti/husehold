@@ -4,6 +4,7 @@ import logging
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.mail import send_mail
+from django.utils import timezone
 
 from pywebpush import webpush, WebPushException
 
@@ -52,6 +53,12 @@ NOTIFICATION_MESSAGES = {
             'subject': 'Neue Artikel auf der Einkaufsliste: {list_name}',
             'body': 'Auf „{list_name}“ wurden gerade neue Artikel hinzugefügt.',
         },
+        'calendar_sync_failed': {
+            'subject': 'Google Kalender-Sync funktioniert nicht',
+            'body': 'Der Google Kalender wird seit {since} nicht mehr synchronisiert.',
+            'body_reconnect': 'Google hat den Zugriff auf den Kalender beendet. '
+                              'Bitte in den Einstellungen neu verbinden.',
+        },
     },
     'en': {
         'task_due_today': {
@@ -89,6 +96,12 @@ NOTIFICATION_MESSAGES = {
         'shopping_items_added': {
             'subject': 'New items on the shopping list: {list_name}',
             'body': 'New items were just added to "{list_name}".',
+        },
+        'calendar_sync_failed': {
+            'subject': 'Google Calendar sync is not working',
+            'body': 'Google Calendar has not synced since {since}.',
+            'body_reconnect': 'Google revoked access to the calendar. '
+                              'Please reconnect it in Settings.',
         },
     },
 }
@@ -254,6 +267,20 @@ def notify_shopping_items_added(shopping_list, bucket):
             messages['subject'].format(list_name=shopping_list.name), messages['body'].format(list_name=shopping_list.name),
             reference_key=reference_key,
         )
+
+
+def notify_calendar_sync_failed(link):
+    """One heads-up to the whole household per outage -- the reference_key
+    is the outage's start (link.failing_since), so the cron re-checking every
+    tick doesn't repeat it, but a new outage after a recovery notifies again.
+    send_notifications decides *when* an outage is worth reporting."""
+    reference_key = f'calendar_sync_failed:{link.failing_since.isoformat()}'
+    since = timezone.localtime(link.failing_since).strftime('%d.%m.%Y %H:%M')
+
+    for user in _household():
+        messages = NOTIFICATION_MESSAGES[notification_language(user)]['calendar_sync_failed']
+        body = messages['body_reconnect'] if link.needs_reconnect else messages['body'].format(since=since)
+        _notify(user, 'calendar_sync_failed', messages['subject'], body, reference_key=reference_key)
 
 
 def send_test_email(user):

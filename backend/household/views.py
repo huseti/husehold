@@ -1076,7 +1076,8 @@ class GoogleCalendarLinkView(APIView):
     def delete(self, request):
         link = GoogleCalendarLink.load()
         link.refresh_token = ''
-        link.save(update_fields=['refresh_token'])
+        link.clear_failure_state()
+        link.save(update_fields=['refresh_token', 'consecutive_failures', 'failing_since', 'last_error'])
         link.events.all().delete()
         return Response(GoogleCalendarLinkSerializer(link).data)
 
@@ -1150,7 +1151,10 @@ class GoogleCalendarCallbackView(APIView):
         link = GoogleCalendarLink.load()
         link.refresh_token = refresh_token
         link.sync_enabled = True
-        link.save(update_fields=['refresh_token', 'sync_enabled'])
+        # A fresh token ends the previous outage, whatever it was -- if the
+        # sync below fails anyway, that's a new outage (and a new heads-up).
+        link.clear_failure_state()
+        link.save(update_fields=['refresh_token', 'sync_enabled', 'consecutive_failures', 'failing_since', 'last_error'])
         try:
             # Best-effort: the overlay is populated immediately instead of
             # waiting up to 15 minutes for the next cron tick. A failure here

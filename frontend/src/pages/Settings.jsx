@@ -13,6 +13,7 @@ import { SettingsMenuIcon } from '../components/icons/navIcons';
 const NOTIFICATION_TYPES = [
   'task_due_today', 'task_overdue', 'household_planning_due', 'meal_planning_due', 'cooking_today',
   'voucher_expiring_soon', 'packing_trip_tomorrow', 'shopping_purchased', 'shopping_items_added',
+  'calendar_sync_failed',
 ];
 
 const LANGUAGES = [
@@ -174,6 +175,9 @@ export default function Settings() {
       await loadGoogleCalendar();
     } catch {
       setSyncNowStatus({ ok: false });
+      // The failed run was recorded server-side -- reload so the
+      // "failing since" / reconnect warning shows up right away.
+      await loadGoogleCalendar().catch(() => {});
     } finally {
       setGoogleCalendarBusy(false);
     }
@@ -482,6 +486,26 @@ export default function Settings() {
                   />
                   {t('settings.googleCalendarSyncEnabled')}
                 </label>
+                {googleCalendar.failing_since && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                    <p>
+                      {t('settings.googleCalendarFailingSince', {
+                        time: new Date(googleCalendar.failing_since).toLocaleString(i18n.resolvedLanguage),
+                      })}
+                      {' '}
+                      {googleCalendar.needs_reconnect && t('settings.googleCalendarNeedsReconnect')}
+                    </p>
+                    {googleCalendar.needs_reconnect && (
+                      <button
+                        onClick={handleConnectGoogleCalendar}
+                        disabled={googleCalendarBusy}
+                        className="btn btn-sm btn-primary text-white mt-2 disabled:opacity-50"
+                      >
+                        {googleCalendarBusy ? t('settings.googleCalendarConnecting') : t('settings.googleCalendarReconnect')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <p className="text-xs text-gray-400">
                   {googleCalendar.last_synced_at
                     ? t('settings.googleCalendarLastSynced', { time: new Date(googleCalendar.last_synced_at).toLocaleString(i18n.resolvedLanguage) })

@@ -4,10 +4,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from household.models import HouseholdSettings, HouseholdTaskInstance, Voucher, PackingList, PurchaseRecord, ShoppingList, ShoppingListItem
+from household.models import (
+    HouseholdSettings, HouseholdTaskInstance, Voucher, PackingList, PurchaseRecord, ShoppingList, ShoppingListItem,
+    GoogleCalendarLink,
+)
 from household.services.notifications import (
     notify_task_due, notify_task_overdue, notify_voucher_expiring, notify_trip_tomorrow,
-    notify_shopping_purchased, notify_shopping_items_added,
+    notify_shopping_purchased, notify_shopping_items_added, notify_calendar_sync_failed,
 )
 
 
@@ -23,6 +26,12 @@ VOUCHER_EXPIRING_WINDOW_DAYS = 30
 # the same 15-minute mark makes the notification's dedup key stable even if
 # the command happens to run twice within one tick.
 SHOPPING_DIGEST_WINDOW_MINUTES = 15
+
+# A single failed Google Calendar sync is often just a network blip that the
+# next run (15 min later) recovers from -- only report an outage once it has
+# lasted this many runs in a row. A dead refresh token (needs_reconnect) is
+# reported right away, since it never recovers on its own.
+CALENDAR_SYNC_FAILURES_BEFORE_NOTIFY = 2
 
 
 class Command(BaseCommand):
@@ -106,10 +115,21 @@ class Command(BaseCommand):
         for shopping_list in ShoppingList.objects.filter(id__in=added_list_ids):
             notify_shopping_items_added(shopping_list, bucket)
 
+        calendar_link = GoogleCalendarLink.objects.filter(pk=1).first()
+        calendar_failing = bool(
+            calendar_link and calendar_link.is_connected and calendar_link.sync_enabled
+            and calendar_link.failing_since
+            and (calendar_link.needs_reconnect
+                 or calendar_link.consecutive_failures >= CALENDAR_SYNC_FAILURES_BEFORE_NOTIFY)
+        )
+        if calendar_failing:
+            notify_calendar_sync_failed(calendar_link)
+
         timezone.deactivate()
         self.stdout.write(self.style.SUCCESS(
             f'{due_instances.count()} task(s) due today, {processed} checked for notifications, '
             f'{overdue_instances.count()} overdue, '
             f'{expiring_vouchers.count()} voucher(s) expiring soon, {starting_trips.count()} trip(s) starting tomorrow, '
-            f'{len(purchased_list_ids)} list(s) with recent purchases, {len(added_list_ids)} list(s) with new items.'
+            f'{len(purchased_list_ids)} list(s) with recent purchases, {len(added_list_ids)} list(s) with new items, '
+            f'calendar sync {"failing" if calendar_failing else "ok"}.'
         ))

@@ -660,10 +660,15 @@ class TaskCookingEntrySerializer(serializers.ModelSerializer):
 
 class GoogleCalendarLinkSerializer(serializers.ModelSerializer):
     is_connected = serializers.BooleanField(read_only=True)
+    needs_reconnect = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = GoogleCalendarLink
-        fields = ('id', 'is_connected', 'calendar_id', 'sync_enabled', 'last_synced_at')
+        fields = (
+            'id', 'is_connected', 'calendar_id', 'sync_enabled', 'last_synced_at',
+            'failing_since', 'last_error', 'needs_reconnect',
+        )
+        read_only_fields = ('last_synced_at', 'failing_since', 'last_error')
 
 class CalendarEventSerializer(serializers.ModelSerializer):
     class Meta:

@@ -533,6 +533,9 @@
     "googleCalendarSyncNow": "Jetzt synchronisieren",
     "googleCalendarSyncNowResult": "{{count}} Termin(e) synchronisiert.",
     "googleCalendarSyncNowFailed": "Synchronisierung fehlgeschlagen. Bitte erneut versuchen.",
+    "googleCalendarFailingSince": "Synchronisierung schlägt seit {{time}} fehl.",
+    "googleCalendarNeedsReconnect": "Google hat den Zugriff beendet, bitte neu verbinden.",
+    "googleCalendarReconnect": "Neu verbinden",
     "serviceStatus": "Verbundene Dienste",
     "serviceStatusHint": "Nur-Lese-Übersicht der optionalen externen Dienste, die über die .env-Datei des Servers konfiguriert werden -- die Schlüssel selbst werden hier weder angezeigt noch bearbeitet.",
     "serviceEmail": "E-Mail (Brevo)",
@@ -568,7 +571,8 @@
       "voucher_expiring_soon": "Gutschein läuft innerhalb von 30 Tagen ab",
       "packing_trip_tomorrow": "Reise startet morgen",
       "shopping_purchased": "Einkauf wurde getätigt (Artikel abgehakt)",
-      "shopping_items_added": "Neue Artikel auf einer Einkaufsliste"
+      "shopping_items_added": "Neue Artikel auf einer Einkaufsliste",
+      "calendar_sync_failed": "Google Kalender-Sync funktioniert nicht mehr"
     },
     "enablePushOnDevice": "Push-Benachrichtigungen auf diesem Gerät aktivieren",
     "pushEnabling": "Wird aktiviert...",

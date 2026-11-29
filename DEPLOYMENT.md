@@ -232,7 +232,7 @@ One-way, read-only sync of a single shared household calendar into the weekly pl
 
 1. **Google Cloud Console** (see PLANNING.md item C for the click-by-click version):
    - Create/select a project, enable the **Google Calendar API**.
-   - Configure the OAuth consent screen: User type "External", scope `calendar.readonly`, and add both household members' Gmail addresses as **test users** (stays in Testing mode indefinitely for a read-only scope -- no Google review needed).
+   - Configure the OAuth consent screen: User type "External", scope `calendar.readonly`, and add both household members' Gmail addresses as **test users**. Then **publish the app** ("Publishing status" → "In production"). Don't leave it in Testing mode: there Google expires every refresh token after 7 days (`invalid_grant`), which silently killed the sync in Oct 2026. Publishing does **not** require Google's verification review for a handful of users -- you just click through a one-time "Google hasn't verified this app" warning when connecting.
    - Create an **OAuth client ID** (Web application) with the Pi's origin/redirect URI registered:
      - Authorized JavaScript origin: `https://husehold.duckdns.org`
      - Authorized redirect URI: `https://husehold.duckdns.org/api/google-calendar/callback/`

@@ -53,6 +53,17 @@ def exchange_code(code, redirect_uri):
     return response.json()
 
 
+class SyncError(Exception):
+    """A sync run that failed, with a short machine-readable `code` (what
+    GoogleCalendarLink.last_error stores and the frontend/notification key
+    off): 'invalid_grant' (refresh token revoked/expired -- only a reconnect
+    fixes it), 'network', 'http_<status>', or 'error'."""
+
+    def __init__(self, code, detail=''):
+        super().__init__(f'{code}: {detail}' if detail else code)
+        self.code = code
+
+
 def _refresh_access_token(refresh_token):
     response = requests.post(TOKEN_URL, data={
         'client_id': settings.GOOGLE_CLIENT_ID,
@@ -60,8 +71,29 @@ def _refresh_access_token(refresh_token):
         'refresh_token': refresh_token,
         'grant_type': 'refresh_token',
     }, timeout=10)
+    if response.status_code == 400:
+        # Google answers a dead refresh token with 400 {"error": "invalid_grant"}
+        # -- e.g. after 7 days while the OAuth consent screen is still in
+        # "Testing" mode, or when access was revoked in the Google account.
+        # Retrying never helps, so it gets its own code.
+        try:
+            error = response.json().get('error', '')
+        except ValueError:
+            error = ''
+        if error == 'invalid_grant':
+            raise SyncError('invalid_grant', 'Google rejected the stored refresh token')
     response.raise_for_status()
     return response.json()['access_token']
+
+
+def _classify(exc):
+    if isinstance(exc, SyncError):
+        return exc
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return SyncError('network', str(exc))
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        return SyncError(f'http_{exc.response.status_code}', str(exc))
+    return SyncError('error', str(exc))
 
 
 def _is_declined(event):
@@ -134,11 +166,36 @@ def sync():
     """Pulls events for the rolling window into CalendarEvent, replacing the
     previous snapshot for that window (handles edits/cancellations without
     needing incremental sync tokens). Returns the number of events kept, or
-    None if nothing is connected or sync is turned off."""
+    None if nothing is connected or sync is turned off.
+
+    Every outcome is recorded on the link: a success clears the failure
+    state, a failure bumps consecutive_failures (and sets failing_since on
+    the first one) and is re-raised as a SyncError -- send_notifications
+    turns a lasting failure into a one-time "sync broken" heads-up."""
     link = GoogleCalendarLink.load()
     if not link.is_connected or not link.sync_enabled:
         return None
 
+    try:
+        count = _sync_events(link)
+    except Exception as exc:
+        error = _classify(exc)
+        link.consecutive_failures += 1
+        link.last_error = error.code
+        if link.failing_since is None:
+            link.failing_since = timezone.now()
+        link.save(update_fields=['consecutive_failures', 'last_error', 'failing_since'])
+        raise error from exc
+
+    link.last_synced_at = timezone.now()
+    link.consecutive_failures = 0
+    link.last_error = ''
+    link.failing_since = None
+    link.save(update_fields=['last_synced_at', 'consecutive_failures', 'last_error', 'failing_since'])
+    return count
+
+
+def _sync_events(link):
     access_token = _refresh_access_token(link.refresh_token)
     now = timezone.now()
     time_min = now - timedelta(days=SYNC_PAST_DAYS)
@@ -184,6 +241,4 @@ def sync():
     link.events.filter(start_datetime__gte=time_min, start_datetime__lt=time_max) \
         .exclude(external_event_id__in=kept_ids).delete()
 
-    link.last_synced_at = now
-    link.save(update_fields=['last_synced_at'])
     return len(kept_ids)

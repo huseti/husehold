@@ -4,9 +4,13 @@ import os
 import tempfile
 from datetime import date, timedelta
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import MagicMock, patch
 
+import requests
 from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.core.management import call_command
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone as dj_timezone
 from rest_framework.test import APIClient
@@ -2916,6 +2920,7 @@ class GoogleCalendarSyncTests(TestCase):
 
     def _token_response(self, access_token='new-access-token'):
         response = type('R', (), {})()
+        response.status_code = 200
         response.raise_for_status = lambda: None
         response.json = lambda: {'access_token': access_token}
         return response
@@ -3066,6 +3071,140 @@ class GoogleCalendarSyncTests(TestCase):
 
         self.assertEqual(count, 1)
         self.assertEqual(CalendarEvent.objects.get(external_event_id='e1').color_hex, '')
+
+
+class GoogleCalendarSyncFailureTests(TestCase):
+    """A failing sync is recorded on the link (and cleared again on
+    success), and send_notifications turns a lasting outage into one
+    calendar_sync_failed heads-up per outage."""
+
+    def setUp(self):
+        self.tim = User.objects.create_user(username='tim', password='pw', email='tim@example.com')
+        self.anna = User.objects.create_user(username='anna', password='pw', email='anna@example.com')
+        HouseholdMember.objects.create(user=self.tim, role='member')
+        HouseholdMember.objects.create(user=self.anna, role='member')
+        self.link = GoogleCalendarLink.load()
+        self.link.refresh_token = 'token'
+        self.link.save()
+
+    def _response(self, status_code, payload):
+        response = requests.Response()
+        response.status_code = status_code
+        response._content = json.dumps(payload).encode()
+        return response
+
+    def _fail_with_invalid_grant(self):
+        with patch('household.services.google_calendar.requests.post',
+                   return_value=self._response(400, {'error': 'invalid_grant'})):
+            with self.assertRaises(google_calendar_service.SyncError) as ctx:
+                google_calendar_service.sync()
+        return ctx.exception
+
+    def _fail_with_network_error(self):
+        with patch('household.services.google_calendar.requests.post',
+                   side_effect=requests.ConnectionError('no route')):
+            with self.assertRaises(google_calendar_service.SyncError):
+                google_calendar_service.sync()
+
+    def _succeed(self):
+        with patch('household.services.google_calendar.requests.post',
+                   return_value=self._response(200, {'access_token': 'a'})), \
+                patch('household.services.google_calendar.requests.get',
+                      return_value=self._response(200, {'items': []})):
+            google_calendar_service.sync()
+
+    def test_invalid_grant_is_recorded_as_needing_a_reconnect(self):
+        error = self._fail_with_invalid_grant()
+
+        self.assertEqual(error.code, 'invalid_grant')
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.consecutive_failures, 1)
+        self.assertIsNotNone(self.link.failing_since)
+        self.assertTrue(self.link.needs_reconnect)
+
+    def test_failing_since_keeps_the_start_of_the_outage(self):
+        self._fail_with_network_error()
+        first = GoogleCalendarLink.load().failing_since
+        self._fail_with_network_error()
+
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.failing_since, first)
+        self.assertEqual(self.link.consecutive_failures, 2)
+        self.assertEqual(self.link.last_error, 'network')
+
+    def test_a_successful_sync_clears_the_failure_state(self):
+        self._fail_with_network_error()
+        self._succeed()
+
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.consecutive_failures, 0)
+        self.assertIsNone(self.link.failing_since)
+        self.assertEqual(self.link.last_error, '')
+        self.assertIsNotNone(self.link.last_synced_at)
+
+    def test_the_cron_command_logs_one_line_instead_of_crashing(self):
+        err = StringIO()
+        with patch('household.services.google_calendar.requests.post',
+                   return_value=self._response(400, {'error': 'invalid_grant'})):
+            call_command('sync_google_calendar', stdout=StringIO(), stderr=err)
+
+        self.assertIn('Sync failed: invalid_grant', err.getvalue())
+
+    def test_invalid_grant_notifies_the_household_once(self):
+        from django.core import mail
+        self._fail_with_invalid_grant()
+
+        call_command('send_notifications', stdout=StringIO())
+        self._fail_with_invalid_grant()
+        call_command('send_notifications', stdout=StringIO())
+
+        self.assertEqual(sorted(m.to[0] for m in mail.outbox), ['anna@example.com', 'tim@example.com'])
+        self.assertEqual(mail.outbox[0].subject, 'Google Kalender-Sync funktioniert nicht')
+        self.assertIn('neu verbinden', mail.outbox[0].body)
+
+    def test_a_single_network_blip_does_not_notify(self):
+        from django.core import mail
+        self._fail_with_network_error()
+
+        call_command('send_notifications', stdout=StringIO())
+
+        self.assertEqual(mail.outbox, [])
+
+    def test_a_lasting_network_outage_notifies(self):
+        from django.core import mail
+        self._fail_with_network_error()
+        self._fail_with_network_error()
+
+        call_command('send_notifications', stdout=StringIO())
+
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertIn('nicht mehr synchronisiert', mail.outbox[0].body)
+
+    def test_a_new_outage_after_recovery_notifies_again(self):
+        from django.core import mail
+        self._fail_with_invalid_grant()
+        call_command('send_notifications', stdout=StringIO())
+        self._succeed()
+        self._fail_with_invalid_grant()
+        call_command('send_notifications', stdout=StringIO())
+
+        self.assertEqual(len(mail.outbox), 4)
+
+    @patch.object(google_calendar_service, 'sync')
+    @patch.object(google_calendar_service, 'exchange_code', return_value={'refresh_token': 'fresh'})
+    def test_reconnecting_ends_the_outage(self, _exchange, _sync):
+        # sync() itself is mocked here, so the outage is set up by hand.
+        self.link.consecutive_failures = 3
+        self.link.failing_since = dj_timezone.now()
+        self.link.last_error = 'invalid_grant'
+        self.link.save()
+        cache.set('gcal_oauth_state:s', True)
+
+        self.client.get('/api/google-calendar/callback/?state=s&code=c')
+
+        self.link.refresh_from_db()
+        self.assertIsNone(self.link.failing_since)
+        self.assertFalse(self.link.needs_reconnect)
 
 
 class IngredientCategorizationTests(TestCase):
