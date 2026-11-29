@@ -6,6 +6,7 @@ import { mealName } from '../utils/taskDisplay';
 import StarRating from './StarRating';
 import { CloseGlyph } from './icons/uiIcons';
 import { pillStyle } from '../utils/colorContrast';
+import { useSheetDismiss } from '../hooks/useSheetDismiss';
 
 const BUCKETS = ['craving', 'top_rated', 'long_ago', 'random', 'rest'];
 
@@ -24,6 +25,7 @@ export default function RecipePicker({
   dayLabel, meal, recipes, labels, weekCookEntries, leftoverSources, onPickRecipe, onPickLeftovers, onPickFree, onClose,
 }) {
   const { t, i18n } = useTranslation();
+  const sheetRef = useSheetDismiss(onClose);
   const [tab, setTab] = useState('recipes');
   const [suggestions, setSuggestions] = useState(null);
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1e6));
@@ -85,7 +87,7 @@ export default function RecipePicker({
 
   return (
     <div className="modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto p-4" onClick={onClose}>
-      <div className="modal-panel bg-white rounded-xl shadow-xl max-w-2xl mx-auto my-8 p-6" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} className="modal-panel bg-white rounded-xl shadow-xl max-w-2xl mx-auto my-8 p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-start mb-4">
           <h3 className="text-xl font-semibold">{t('cookingPlan.pickerTitle', { meal: localizedName(meal, i18n.language), day: dayLabel })}</h3>
           <button onClick={onClose} className="icon-btn text-xl hover:text-gray-700" aria-label={t('recipes.close')}><CloseGlyph /></button>

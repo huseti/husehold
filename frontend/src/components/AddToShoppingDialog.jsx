@@ -4,6 +4,7 @@ import { shoppingListService, unitService, recipeService } from '../services/api
 import { unitLabel } from '../utils/localized';
 import { mealName } from '../utils/taskDisplay';
 import { CloseGlyph } from './icons/uiIcons';
+import { useSheetDismiss } from '../hooks/useSheetDismiss';
 
 // "Add ingredients to a shopping list": one block per dish (so each dish can
 // be skipped as a whole), one checkbox per ingredient (staples such as salt
@@ -12,6 +13,7 @@ import { CloseGlyph } from './icons/uiIcons';
 // recipe shopping-lines: [{ key, recipe_title, servings, lines: [...] }].
 export default function AddToShoppingDialog({ dishes: initialDishes, onClose, onDone }) {
   const { t, i18n } = useTranslation();
+  const sheetRef = useSheetDismiss(onClose);
   const [dishes, setDishes] = useState(initialDishes);
   const [lists, setLists] = useState([]);
   const [units, setUnits] = useState([]);
@@ -82,7 +84,7 @@ export default function AddToShoppingDialog({ dishes: initialDishes, onClose, on
 
   return (
     <div className="modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto p-4" onClick={onClose}>
-      <div className="modal-panel bg-white rounded-xl shadow-xl max-w-xl mx-auto my-8 p-6" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} className="modal-panel bg-white rounded-xl shadow-xl max-w-xl mx-auto my-8 p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-start mb-4">
           <h3 className="text-xl font-semibold">{t('shoppingDialog.title')}</h3>
           <button onClick={onClose} className="icon-btn text-xl hover:text-gray-700" aria-label={t('recipes.close')}><CloseGlyph /></button>

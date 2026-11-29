@@ -10,6 +10,7 @@ import LogoTile from './LogoTile';
 import MemberAvatar from './MemberAvatar';
 import AvatarPreviewModal from './AvatarPreviewModal';
 import { useMyMember } from '../hooks/useMyMember';
+import { useSheetDismiss } from '../hooks/useSheetDismiss';
 import { logout } from '../utils/session';
 
 // Tab icons are outlines, filled when active (see navIcons.jsx).
@@ -41,6 +42,7 @@ export default function BottomNav() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreSheetRef = useSheetDismiss(() => setMoreOpen(false));
   const [showAvatar, setShowAvatar] = useState(false);
   const [member, setMember] = useMyMember();
 
@@ -89,7 +91,7 @@ export default function BottomNav() {
         aria-label={t('common.menu')}
       >
         {moreOpen && (
-          <div className="sheet-up absolute inset-x-0 bottom-full bg-white dark:bg-gray-800 rounded-t-2xl shadow-xl px-3 pt-3 pb-2 max-h-[75dvh] overflow-y-auto">
+          <div ref={moreSheetRef} className="sheet-up absolute inset-x-0 bottom-full bg-white dark:bg-gray-800 rounded-t-2xl shadow-xl px-3 pt-3 pb-2 max-h-[75dvh] overflow-y-auto">
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-gray-300" aria-hidden="true" />
 
             <div className="flex items-center gap-3 px-3 pb-3 mb-2 border-b border-gray-200 dark:border-gray-700">

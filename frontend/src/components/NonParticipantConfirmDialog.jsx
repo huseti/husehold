@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSheetDismiss } from '../hooks/useSheetDismiss';
 
 // Shown whenever an assignment (direct, or via adding a bucket) names
 // someone who isn't a participant of the packing list -- the backend
@@ -9,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 // here only additionally makes that person a participant of the trip.
 export default function NonParticipantConfirmDialog({ missing, onAccept, onCancel }) {
   const { t } = useTranslation();
+  const sheetRef = useSheetDismiss(onCancel);
   const [checked, setChecked] = useState(() => new Set());
 
   const toggle = (id) => setChecked((prev) => {
@@ -19,7 +21,7 @@ export default function NonParticipantConfirmDialog({ missing, onAccept, onCance
 
   return (
     <div className="modal-backdrop fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onCancel}>
-      <div className="modal-panel bg-white rounded-xl shadow-xl max-w-sm w-full p-6" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} className="modal-panel bg-white rounded-xl shadow-xl max-w-sm w-full p-6" onClick={(e) => e.stopPropagation()}>
         <h3 className="text-lg font-semibold mb-3">{t('packingLists.nonParticipantTitle')}</h3>
         <ul className="space-y-3 mb-4">
           {missing.map((person) => (

@@ -4,12 +4,14 @@ import { useTranslation } from 'react-i18next';
 import TaskIcon from './icons/taskIcons';
 import { memberService } from '../services/api';
 import { resizeAvatarFile } from '../utils/imageResize';
+import { useSheetDismiss } from '../hooks/useSheetDismiss';
 
 // Opened from the account menu's "Edit Image" item -- shows the current
 // photo a bit larger, lets you delete it (hover reveals a trash overlay,
 // reverting to the initials/color fallback) or upload a new one.
 export default function AvatarPreviewModal({ member, onClose, onChanged }) {
   const { t } = useTranslation();
+  const sheetRef = useSheetDismiss(onClose);
   const fileInputRef = useRef(null);
 
   const handleDelete = async () => {
@@ -38,6 +40,7 @@ export default function AvatarPreviewModal({ member, onClose, onChanged }) {
       onClick={onClose}
     >
       <div
+        ref={sheetRef}
         className="modal-panel bg-white rounded-xl shadow-xl p-6 flex flex-col items-center gap-4"
         onClick={(e) => e.stopPropagation()}
       >

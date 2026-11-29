@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CloseGlyph } from './icons/uiIcons';
+import { useSheetDismiss } from '../hooks/useSheetDismiss';
 
 const emptyForm = { title: '', received_from: '', location: '', hasValue: false, total_value: '', currency: 'EUR', valid_until: '' };
 
 export default function VoucherFormModal({ onClose, onSave }) {
   const { t } = useTranslation();
+  const sheetRef = useSheetDismiss(onClose);
   const [form, setForm] = useState(emptyForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -32,7 +34,7 @@ export default function VoucherFormModal({ onClose, onSave }) {
 
   return (
     <div className="modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto p-4" onClick={onClose}>
-      <div className="modal-panel bg-white rounded-xl shadow-xl max-w-md mx-auto my-8 p-6" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} className="modal-panel bg-white rounded-xl shadow-xl max-w-md mx-auto my-8 p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-start mb-4">
           <h3 className="text-xl font-semibold">{t('vouchers.addTitle')}</h3>
           <button onClick={onClose} className="icon-btn text-xl hover:text-gray-700" aria-label={t('recipes.close')}><CloseGlyph /></button>

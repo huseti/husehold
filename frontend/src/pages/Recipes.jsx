@@ -20,6 +20,7 @@ import { useUndo } from '../components/UndoProvider';
 import EmptyState from '../components/EmptyState';
 import { RecipesMenuIcon } from '../components/icons/navIcons';
 import TitleIcon from '../components/TitleIcon';
+import { useSheetDismiss } from '../hooks/useSheetDismiss';
 
 export default function Recipes() {
   const { t, i18n } = useTranslation();
@@ -37,6 +38,7 @@ export default function Recipes() {
 
   // mode: null | { type: 'view', id } | { type: 'edit', recipe|null, draft? }
   const [mode, setMode] = useState(null);
+  const sheetRef = useSheetDismiss(() => setMode(null));
   const [shoppingDishes, setShoppingDishes] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
 
@@ -263,7 +265,7 @@ export default function Recipes() {
 
       {mode && (
         <div className="modal-backdrop fixed inset-0 z-40 bg-black/40 overflow-y-auto p-4 print:static print:overflow-visible print:bg-white print:p-0" onClick={() => setMode(null)}>
-          <div className="modal-panel bg-white rounded-xl shadow-xl max-w-2xl mx-auto my-8 p-6 print:shadow-none print:m-0 print:max-w-none print:p-0" onClick={(e) => e.stopPropagation()}>
+          <div ref={sheetRef} className="modal-panel bg-white rounded-xl shadow-xl max-w-2xl mx-auto my-8 p-6 print:shadow-none print:m-0 print:max-w-none print:p-0" onClick={(e) => e.stopPropagation()}>
             {mode.type === 'edit' ? (
               <RecipeForm
                 recipe={mode.recipe}
