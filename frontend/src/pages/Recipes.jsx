@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   recipeService, mealEventService, unitService, ingredientService, labelService, mealCategoryService, fetchAllPages,
 } from '../services/api';
@@ -77,6 +77,12 @@ export default function Recipes() {
 
   // mode: null | { type: 'view', id } | { type: 'edit', recipe|null, draft? }
   const [mode, setMode] = useState(null);
+  // Deep link: /recipes?open=<id> (e.g. from an ingredient's recipe list in
+  // the config) opens that recipe once the list has loaded. The parameter is
+  // dropped right away so closing the dialog doesn't reopen it, while the
+  // browser's back button still returns to wherever the link came from.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openParam = searchParams.get('open');
   const sheetRef = useSheetDismiss(() => setMode(null));
   const [shoppingDishes, setShoppingDishes] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -109,6 +115,13 @@ export default function Recipes() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (loading || !openParam) return;
+    const id = Number(openParam);
+    if (recipes.some((r) => r.id === id)) setMode({ type: 'view', id });
+    setSearchParams((params) => { params.delete('open'); return params; }, { replace: true });
+  }, [loading, openParam, recipes, setSearchParams]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

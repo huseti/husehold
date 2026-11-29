@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { purchaseService } from '../services/api';
+import { purchaseService, fetchAllPages } from '../services/api';
 import { unitLabel } from '../utils/localized';
+import { groupByPeriod } from '../utils/historyPeriods';
+import { ExpandCaret } from './icons/uiIcons';
 
 const PERIODS = [
   { key: 'month', days: 30 },
@@ -26,6 +28,10 @@ export default function PurchaseHistory({ units, listId, listName, onReAdd }) {
   const [recent, setRecent] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
+  // Which period groups of "recent purchases" are unfolded; null = the
+  // default (newest group open, or all of them while searching so no hit
+  // stays hidden). Reset whenever the filters change.
+  const [openGroups, setOpenGroups] = useState(null);
 
   useEffect(() => {
     const timer = setTimeout(async () => {
@@ -35,12 +41,15 @@ export default function PurchaseHistory({ units, listId, listName, onReAdd }) {
         q: search.trim() || undefined,
       };
       try {
-        const [summaryRes, recentRes] = await Promise.all([
+        // All pages: a busy list passes the API's 100-per-page well within a
+        // year, and the older period groups would silently come up short.
+        const [summaryRes, records] = await Promise.all([
           purchaseService.summary({ ...params, limit: 15 }),
-          purchaseService.getAll(params),
+          fetchAllPages(purchaseService, params),
         ]);
         setTop(summaryRes.data);
-        setRecent(recentRes.data.results || []);
+        setRecent(records);
+        setOpenGroups(null);
       } catch (error) {
         console.error('Error loading purchase history:', error);
       } finally {
@@ -65,13 +74,22 @@ export default function PurchaseHistory({ units, listId, listName, onReAdd }) {
     }
   };
 
-  // Group the chronological list by day, newest first (already sorted server-side).
-  const byDay = recent.reduce((groups, record) => {
-    const last = groups[groups.length - 1];
+  // Same periods as the cooking history (last month / older / older than a
+  // year), each split into days -- newest first, already sorted server-side.
+  const byDay = (records) => records.reduce((days, record) => {
+    const last = days[days.length - 1];
     if (last && last.date === record.purchased_on) last.records.push(record);
-    else groups.push({ date: record.purchased_on, records: [record] });
-    return groups;
+    else days.push({ date: record.purchased_on, records: [record] });
+    return days;
   }, []);
+  const periodGroups = groupByPeriod(recent, (r) => r.purchased_on);
+  const openKeys = openGroups
+    ?? new Set(search.trim() ? periodGroups.map((g) => g.key) : periodGroups.slice(0, 1).map((g) => g.key));
+  const toggleGroup = (key) => {
+    const next = new Set(openKeys);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    setOpenGroups(next);
+  };
 
   return (
     <div>
@@ -113,26 +131,46 @@ export default function PurchaseHistory({ units, listId, listName, onReAdd }) {
         </section>
       )}
 
-      {byDay.length > 0 && (
+      {periodGroups.length > 0 && (
         <section>
           <h3 className="text-xl font-semibold mb-3">{t('shoppingList.historyRecent')}</h3>
-          <div className="space-y-4">
-            {byDay.map((day) => (
-              <div key={day.date} className="bg-white rounded-xl shadow">
-                <p className="px-4 py-2 text-sm font-medium text-gray-500 border-b">{formatDate(day.date)}</p>
-                <ul className="divide-y">
-                  {day.records.map((record) => (
-                    <li key={record.id} className="px-4 py-2 flex flex-wrap items-center gap-x-3">
-                      <span className="flex-1 min-w-32">
-                        {record.quantity !== null && <span className="font-medium">{quantityText(record.quantity, record.unit)} </span>}
-                        {record.title}
-                      </span>
-                      <span className="text-xs text-gray-400">
-                        {record.purchased_by_username}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+          <div className="space-y-3">
+            {periodGroups.map((group) => (
+              <div key={group.key}>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.key)}
+                  aria-expanded={openKeys.has(group.key)}
+                  className="w-full flex items-center gap-1.5 py-1.5 font-medium text-gray-700"
+                >
+                  <ExpandCaret className={`text-gray-400 transition-transform ${openKeys.has(group.key) ? 'rotate-90' : ''}`} />
+                  {t(`recipes.historyGroup.${group.key}`)}
+                  <span className="ml-auto text-sm text-gray-500 font-normal tabular-nums">
+                    {t('shoppingList.historyItemCount', { count: group.items.length })}
+                  </span>
+                </button>
+                {openKeys.has(group.key) && (
+                  <div className="fade-in space-y-4 mt-1">
+                    {byDay(group.items).map((day) => (
+                      <div key={day.date} className="bg-white rounded-xl shadow">
+                        <p className="px-4 py-2 text-sm font-medium text-gray-500 border-b">{formatDate(day.date)}</p>
+                        <ul className="divide-y">
+                          {day.records.map((record) => (
+                            <li key={record.id} className="px-4 py-2 flex flex-wrap items-center gap-x-3">
+                              <span className="flex-1 min-w-32">
+                                {record.quantity !== null && <span className="font-medium">{quantityText(record.quantity, record.unit)} </span>}
+                                {record.title}
+                              </span>
+                              <span className="text-xs text-gray-400">
+                                {record.purchased_by_username}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

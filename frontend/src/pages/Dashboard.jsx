@@ -17,6 +17,7 @@ import { isExpiringSoon } from '../utils/voucherDisplay';
 import { useRevalidate } from '../services/apiCache';
 import PageSkeleton from '../components/PageSkeleton';
 import TitleIcon from '../components/TitleIcon';
+import MemberAvatar from '../components/MemberAvatar';
 import { WaveIcon } from '../components/icons/sectionIcons';
 
 const OVERDUE_LOOKBACK_DAYS = 30;
@@ -159,6 +160,7 @@ export default function Dashboard() {
   const weekTotal = weekTasks.length;
 
   const todaysMeals = mealEntries.filter((entry) => entry.date === todayISO);
+  const myMember = currentUser ? members.find((m) => m.user.id === currentUser.id) : null;
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
@@ -167,11 +169,20 @@ export default function Dashboard() {
       {/* One flat grid so `order` can resequence panels on mobile (tasks, today's
           meals, progress, week, KPIs) without changing the desktop layout. */}
       <main className="max-w-7xl mx-auto px-4 md:px-6 py-6 md:py-8 grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
-        <h1 className="order-first md:col-span-2 text-xl md:text-2xl font-bold">
-          <TitleIcon className="align-[-0.15em] mr-2"><WaveIcon /></TitleIcon>
-          {t('dashboard.welcome', { name: currentUser?.first_name || currentUser?.username })}{' '}
-          {/* Own line on mobile, same line from md up */}
-          <span className="block md:inline">{t('dashboard.welcomeUpcoming', { household: householdName })}</span>
+        <h1 className="order-first md:col-span-2 text-xl md:text-2xl font-bold flex items-center gap-3">
+          {/* Your own avatar to the left; the greeting (both lines on mobile)
+              sits next to it. Decorative: the name is in the text. */}
+          {myMember && (
+            <span aria-hidden="true" className="flex">
+              <MemberAvatar member={myMember} sizeClass="h-10 w-10 md:h-9 md:w-9 !text-base" />
+            </span>
+          )}
+          <span>
+            <TitleIcon className="align-[-0.15em] mr-2"><WaveIcon /></TitleIcon>
+            {t('dashboard.welcome', { name: currentUser?.first_name || currentUser?.username })}{' '}
+            {/* Own line on mobile, same line from md up */}
+            <span className="block md:inline">{t('dashboard.welcomeUpcoming', { household: householdName })}</span>
+          </span>
         </h1>
 
         <div className="order-4 md:order-1 md:col-span-2">

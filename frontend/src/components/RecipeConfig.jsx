@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import LookupEditor from './LookupEditor';
 import {
@@ -6,10 +7,55 @@ import {
 } from '../services/api';
 import { localizedName, unitLabel } from '../utils/localized';
 import IngredientDuplicateFinder from './IngredientDuplicateFinder';
-import { CloseGlyph } from './icons/uiIcons';
+import { CloseGlyph, ExpandCaret } from './icons/uiIcons';
 import CategoryIcon, { CATEGORY_ICON_KEYS } from './icons/categoryIcons';
 
 const NAME_DE = { key: 'name_de', labelKey: 'recipeConfig.nameDe', type: 'text' };
+
+// "in N recipes" under an ingredient: tap to unfold the recipes themselves
+// (fetched on first open), each linking to that recipe.
+function IngredientRecipes({ ingredientId, count }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [recipes, setRecipes] = useState(null);
+  const [error, setError] = useState(false);
+
+  const toggle = () => {
+    setOpen((v) => !v);
+    if (recipes === null) {
+      ingredientService.recipes(ingredientId)
+        .then((res) => setRecipes(res.data))
+        .catch(() => setError(true));
+    }
+  };
+
+  if (!count) return <span>{t('recipeConfig.recipeCount', { count: 0 })}</span>;
+  return (
+    <>
+      <button type="button" onClick={toggle} aria-expanded={open} className="inline-flex items-center gap-0.5 hover:text-eucalyptus-700 hover:underline">
+        <ExpandCaret className={`transition-transform ${open ? 'rotate-90' : ''}`} />
+        {t('recipeConfig.recipeCount', { count })}
+      </button>
+      {open && (
+        <div className="fade-in basis-full pl-4">
+          {error ? (
+            <span className="text-red-600">{t('recipeConfig.recipesLoadFailed')}</span>
+          ) : recipes === null ? (
+            <span>{t('common.loading')}</span>
+          ) : (
+            <ul className="space-y-0.5">
+              {recipes.map((r) => (
+                <li key={r.id}>
+                  <Link to={`/recipes?open=${r.id}`} className="text-eucalyptus-600 hover:underline">{r.title}</Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 const NAME_EN = { key: 'name_en', labelKey: 'recipeConfig.nameEn', type: 'text' };
 
 export default function RecipeConfig() {
@@ -35,7 +81,7 @@ export default function RecipeConfig() {
   const renderIngredientExtra = (item, reload) => (
     <div className="flex flex-wrap items-center gap-1.5 pb-2 -mt-0.5 text-xs text-gray-500">
       {item.recipe_count !== null && item.recipe_count !== undefined && (
-        <span>{t('recipeConfig.recipeCount', { count: item.recipe_count })}</span>
+        <IngredientRecipes key={item.id} ingredientId={item.id} count={item.recipe_count} />
       )}
       {item.aliases?.length > 0 && <span>· {t('recipeConfig.aliases')}:</span>}
       {item.aliases?.map((alias) => (

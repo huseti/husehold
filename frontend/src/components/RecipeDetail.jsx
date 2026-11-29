@@ -10,25 +10,11 @@ import { localizedName, unitLabel } from '../utils/localized';
 import { asClickableUrl } from '../utils/sourceDisplay';
 import { CloseGlyph, ExpandCaret } from './icons/uiIcons';
 import { pillStyle } from '../utils/colorContrast';
+import { groupByPeriod } from '../utils/historyPeriods';
 
 const SOURCE_TYPE_KEYS = { manual: 'sourceTypeManual', website: 'sourceTypeWebsite', photo: 'sourceTypePhoto', text: 'sourceTypeText', social: 'sourceTypeSocial' };
 
 const todayIso = () => new Date().toLocaleDateString('sv-SE');
-
-// Newest first, split into last month / older than a month / older than a year.
-// Empty periods are left out.
-function groupHistory(events) {
-  const today = new Date();
-  const iso = (d) => d.toLocaleDateString('sv-SE');
-  const monthAgo = new Date(today); monthAgo.setMonth(monthAgo.getMonth() - 1);
-  const yearAgo = new Date(today); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
-  const groups = [
-    { key: 'lastMonth', events: events.filter((e) => e.date_cooked > iso(monthAgo)) },
-    { key: 'olderThanMonth', events: events.filter((e) => e.date_cooked <= iso(monthAgo) && e.date_cooked > iso(yearAgo)) },
-    { key: 'olderThanYear', events: events.filter((e) => e.date_cooked <= iso(yearAgo)) },
-  ];
-  return groups.filter((g) => g.events.length > 0);
-}
 
 export default function RecipeDetail({
   recipe, labels, categories, units, onAddToShopping, onRate, onClearRating, onLogCooked, onDeleteMeal, onEdit, onDelete, onClose,
@@ -41,7 +27,7 @@ export default function RecipeDetail({
   // Cooking history in three non-overlapping periods, each folded on its own;
   // the newest non-empty one starts open (normally "last month").
   const history = recipe.meal_history;
-  const historyGroups = groupHistory(history);
+  const historyGroups = groupByPeriod(history, (e) => e.date_cooked);
   const [openGroups, setOpenGroups] = useState(() => new Set(historyGroups.slice(0, 1).map((g) => g.key)));
   const toggleGroup = (key) => setOpenGroups((prev) => {
     const next = new Set(prev);
@@ -282,11 +268,11 @@ export default function RecipeDetail({
                 >
                   <ExpandCaret className={`text-gray-400 transition-transform ${openGroups.has(group.key) ? 'rotate-90' : ''}`} />
                   {t(`recipes.historyGroup.${group.key}`)}
-                  <span className="ml-auto text-gray-500 font-normal tabular-nums">{t('recipes.timesCookedShort', { count: group.events.length })}</span>
+                  <span className="ml-auto text-gray-500 font-normal tabular-nums">{t('recipes.timesCookedShort', { count: group.items.length })}</span>
                 </button>
                 {openGroups.has(group.key) && (
                   <ul className="fade-in text-sm text-gray-700 space-y-1 max-h-48 overflow-y-auto px-2 pb-2 pl-7">
-                    {group.events.map((event) => (
+                    {group.items.map((event) => (
                       <li key={event.id} className="flex items-center gap-2">
                         <span className="tabular-nums">{formatDate(event.date_cooked)}</span>
                         <span className="text-gray-500">· {t('recipes.servings', { count: event.servings_made })}</span>

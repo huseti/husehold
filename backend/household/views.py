@@ -13,6 +13,7 @@ from django.contrib.auth.models import User
 from django.conf import settings as django_settings
 from django.core.cache import cache
 from django.db.models import Count, ProtectedError, Q, Sum
+from django.db.models.functions import Lower
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -444,6 +445,18 @@ class IngredientViewSet(AuditedConfigViewSet):
         # Only auto-assign when the person didn't already pick one themselves.
         if serializer.instance.category_id is None:
             categorize_ingredient(serializer.instance)
+
+    @action(detail=True, methods=['get'])
+    def recipes(self, request, pk=None):
+        """The recipes this ingredient is used in -- just id + title, A-Z --
+        for the config list to show (and link to) where it's used. Loaded on
+        demand per ingredient rather than embedded in the (paginated) list."""
+        ingredient = self.get_object()
+        recipes = (
+            Recipe.objects.filter(ingredients__ingredient=ingredient).distinct()
+            .order_by(Lower('title'), 'id').values('id', 'title')
+        )
+        return Response(list(recipes))
 
     @action(detail=False, methods=['post'], url_path='duplicate-suggestions')
     def duplicate_suggestions(self, request):

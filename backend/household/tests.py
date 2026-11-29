@@ -2571,6 +2571,28 @@ class AnalyticsTests(TestCase):
         self.assertEqual(by_username['anna']['done'], 1)
         self.assertEqual(by_username['tim']['color_hex'], '#111111')
 
+    def test_task_stats_credits_assignee_else_whoever_ticked_it_off(self):
+        # Regression: unassigned done tasks (e.g. an unclaimed cook task)
+        # counted for nobody, so the members' done counts didn't add up.
+        unassigned = self._task(1, None)
+        HouseholdTaskEvent.objects.create(task_instance=unassigned, event_type='completed', actor=self.anna)
+        # Assigned: stays with the assignee, whoever ticked it off in the app.
+        tims_ticked_by_anna = self._task(2, self.tim)
+        HouseholdTaskEvent.objects.create(task_instance=tims_ticked_by_anna, event_type='completed', actor=self.anna)
+        redone = self._task(3, None)
+        HouseholdTaskEvent.objects.create(task_instance=redone, event_type='completed', actor=self.anna)
+        HouseholdTaskEvent.objects.create(task_instance=redone, event_type='reopened', actor=self.tim)
+        HouseholdTaskEvent.objects.create(task_instance=redone, event_type='completed', actor=self.tim)  # latest wins
+        self._task(4, self.tim, status='pending')
+
+        stats = analytics_service.task_stats(self.today - timedelta(days=7), self.today)
+
+        by_username = {m['username']: m for m in stats['by_member']}
+        self.assertEqual(stats['overall']['done'], 3)
+        self.assertEqual((by_username['tim']['done'], by_username['anna']['done']), (2, 1))
+        self.assertEqual(sum(m['done'] for m in stats['by_member']), stats['overall']['done'])
+        self.assertEqual((by_username['tim']['total'], by_username['anna']['total']), (2, 0))  # assigned
+
     def test_task_stats_respects_the_date_range(self):
         self._task(1, self.tim, status='done')
         self._task(40, self.tim, status='done')  # outside the range below
@@ -4212,6 +4234,25 @@ class IngredientMergeTests(TestCase):
         row = response.data['results'][0]
         self.assertEqual((row['preferred_unit'], row['recipe_count']), (self.clove.id, 1))
         self.assertEqual(sorted(a['name'] for a in row['aliases']), ['Knoblauchzehen', 'Zehe/n Knoblauch'])
+
+    def test_ingredient_recipes_lists_each_recipe_once_a_to_z(self):
+        garlic = Ingredient.objects.create(name='Knoblauch')
+        other = Ingredient.objects.create(name='Salz')
+        self.recipe.title = 'zucchini-Pfanne'
+        self.recipe.save()
+        self._line(garlic)
+        self._line(garlic, note='für die Soße')  # used twice in one recipe -> listed once
+        apple = Recipe.objects.create(title='Aioli', created_by=self.recipe.created_by)
+        RecipeIngredient.objects.create(recipe=apple, ingredient=garlic)
+        unrelated = Recipe.objects.create(title='Brot', created_by=self.recipe.created_by)
+        RecipeIngredient.objects.create(recipe=unrelated, ingredient=other)
+
+        response = self.client.get(f'/api/ingredients/{garlic.id}/recipes/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [
+            {'id': apple.id, 'title': 'Aioli'}, {'id': self.recipe.id, 'title': 'zucchini-Pfanne'},
+        ])
 
     def test_alias_can_be_deleted(self):
         keep = Ingredient.objects.create(name='Zwiebel')

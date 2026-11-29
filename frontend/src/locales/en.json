@@ -117,6 +117,8 @@
     "historyEmpty": "Nothing bought yet — items appear here once you tick them off a list.",
     "historyTop": "Most bought",
     "historyRecent": "Recent purchases",
+    "historyItemCount_one": "{{count}} item",
+    "historyItemCount_other": "{{count}} items",
     "boughtTimes": "{{count}}× bought",
     "lastBought": "last on {{date}}",
     "reAdd": "Add again",
@@ -651,6 +653,7 @@
     "noPreferredUnit": "– unit –",
     "recipeCount_one": "in {{count}} recipe",
     "recipeCount_other": "in {{count}} recipes",
+    "recipesLoadFailed": "Could not load the recipes.",
     "aliases": "Other spellings",
     "removeAlias": "Remove \"{{name}}\""
   },
@@ -676,6 +679,8 @@
       "title": "Household Tasks",
       "overall": "{{done}} of {{total}} done ({{rate}}%)",
       "completedByMember": "Completed by household member",
+      "open": "Open",
+      "unknownMember": "Unknown",
       "onTimeTrend": "Completed on time per calendar week"
     },
     "meals": {

@@ -152,6 +152,8 @@ export const ingredientService = {
   duplicateSuggestions: () => api.post('/ingredients/duplicate-suggestions/', null, { timeout: 240000 }),
   merge: (data) => api.post('/ingredients/merge/', data),
   dismissSuggestion: (ids) => api.post('/ingredients/dismiss-suggestion/', { ids }),
+  // id + title of the recipes using this ingredient, A-Z.
+  recipes: (id) => api.get(`/ingredients/${id}/recipes/`),
 };
 export const ingredientAliasService = {
   delete: (id) => api.delete(`/ingredient-aliases/${id}/`),

@@ -117,6 +117,8 @@
     "historyEmpty": "Noch nichts gekauft — Artikel erscheinen hier, sobald du sie in einer Liste abhakst.",
     "historyTop": "Am häufigsten gekauft",
     "historyRecent": "Letzte Einkäufe",
+    "historyItemCount_one": "{{count}} Artikel",
+    "historyItemCount_other": "{{count}} Artikel",
     "boughtTimes": "{{count}}× gekauft",
     "lastBought": "zuletzt am {{date}}",
     "reAdd": "Erneut hinzufügen",
@@ -651,6 +653,7 @@
     "noPreferredUnit": "– Einheit –",
     "recipeCount_one": "in {{count}} Rezept",
     "recipeCount_other": "in {{count}} Rezepten",
+    "recipesLoadFailed": "Rezepte konnten nicht geladen werden.",
     "aliases": "Andere Schreibweisen",
     "removeAlias": "„{{name}}“ entfernen"
   },
@@ -676,6 +679,8 @@
       "title": "Haushaltsaufgaben",
       "overall": "{{done}} von {{total}} erledigt ({{rate}}%)",
       "completedByMember": "Abgeschlossen je Haushaltsmitglied",
+      "open": "Offen",
+      "unknownMember": "Unbekannt",
       "onTimeTrend": "Pünktlich erledigt je Kalenderwoche"
     },
     "meals": {

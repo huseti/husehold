@@ -7,12 +7,13 @@ demand for a given date range.
 for the "all time" period on the frontend, mirroring PurchaseRecordViewSet's
 ?start=&end= convention).
 """
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models import Count
 
-from ..models import HouseholdMember, HouseholdTaskInstance, MealEvent, PurchaseRecord, Voucher, VoucherRedemption
+from ..models import HouseholdMember, HouseholdTaskEvent, HouseholdTaskInstance, MealEvent, PurchaseRecord, Voucher, VoucherRedemption
 
 # A date range longer than this buckets trends by month instead of by week --
 # a year of weekly points is too dense to read as a bar chart.
@@ -35,7 +36,16 @@ def task_stats(start, end):
     """Completion rate overall and per household member, plus an on-time
     trend, over tasks scheduled in the range. Backlog tasks (no day yet) and
     skipped/snoozed ones are excluded from both sides of every ratio -- same
-    convention as the Dashboard's weekly ProgressPanel."""
+    convention as the Dashboard's weekly ProgressPanel.
+
+    Per member, `done` counts the completed tasks assigned to them --
+    whoever happened to tick one off in the app (one person often marks
+    what the other did). A completed task assigned to nobody (an unclaimed
+    cook task, an "anyone" chore) counts for whoever ticked it off: the
+    actor of its latest 'completed' event, since it can be reopened and
+    completed again. Before, those counted for nobody, so the members'
+    numbers didn't add up. `total` is what was assigned to the member;
+    `rate` is their share of all completed tasks."""
     queryset = HouseholdTaskInstance.objects.filter(is_in_backlog=False).exclude(status__in=['skipped', 'snoozed'])
     if start:
         queryset = queryset.filter(scheduled_date__gte=start)
@@ -45,18 +55,27 @@ def task_stats(start, end):
     total = queryset.count()
     done = queryset.filter(status='done').count()
 
+    done_tasks = list(queryset.filter(status='done').values_list('id', 'assigned_to_id'))
+    unassigned_ids = [task_id for task_id, assignee_id in done_tasks if assignee_id is None]
+    completer = dict(
+        HouseholdTaskEvent.objects
+        .filter(event_type='completed', task_instance_id__in=unassigned_ids)
+        .order_by('timestamp', 'id')  # later events overwrite earlier ones in the dict
+        .values_list('task_instance_id', 'actor_id')
+    )
+    done_by = Counter(assignee_id or completer.get(task_id) for task_id, assignee_id in done_tasks)
+    assigned_totals = Counter(queryset.values_list('assigned_to_id', flat=True))
+
     by_member = []
     for member in HouseholdMember.objects.select_related('user'):
-        member_qs = queryset.filter(assigned_to=member.user)
-        member_total = member_qs.count()
-        member_done = member_qs.filter(status='done').count()
+        member_done = done_by[member.user_id]
         by_member.append({
             'member_id': member.user_id,
             'username': member.user.username,
             'color_hex': member.color_hex,
-            'total': member_total,
+            'total': assigned_totals[member.user_id],
             'done': member_done,
-            'rate': (member_done / member_total) if member_total else 0,
+            'rate': (member_done / done) if done else 0,
         })
 
     # Always by calendar week (not the week/month switch used elsewhere) --

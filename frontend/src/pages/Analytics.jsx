@@ -34,8 +34,24 @@ function todayISO() {
   return new Date().toLocaleDateString('sv-SE');
 }
 
+// Completed tasks per member, plus -- only if any -- completed ones nobody can
+// be credited for, and (for the progress bar) the still-open rest, so the
+// segments always add up to the total.
+function taskSegmentsFor(tasks, withOpen, t) {
+  const segments = tasks.by_member.map((m) => ({ label: m.username, value: m.done, color: m.color_hex }));
+  const credited = segments.reduce((sum, seg) => sum + seg.value, 0);
+  if (tasks.overall.done > credited) {
+    segments.push({ label: t('analytics.tasks.unknownMember'), value: tasks.overall.done - credited, color: '#9ca3af' });
+  }
+  if (withOpen && tasks.overall.total > tasks.overall.done) {
+    segments.push({ label: t('analytics.tasks.open'), value: tasks.overall.total - tasks.overall.done, color: '#e5e7eb' });
+  }
+  return segments;
+}
+
 export default function Analytics() {
   const { t, i18n } = useTranslation();
+  const taskSegments = (tasks, withOpen) => taskSegmentsFor(tasks, withOpen, t);
   const [period, setPeriod] = useState('month');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -88,19 +104,14 @@ export default function Analytics() {
                 })}
               </p>
               {data.tasks.overall.total > 0 ? (
-                <StackedBarChart
-                  segments={data.tasks.by_member.map((m) => ({ label: m.username, value: m.done, color: m.color_hex }))}
-                  total={data.tasks.overall.total}
-                />
+                <StackedBarChart segments={taskSegments(data.tasks, true)} total={data.tasks.overall.total} />
               ) : <p className="text-gray-400 text-sm">{t('analytics.noData')}</p>}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
                 <div>
                   <p className="text-sm font-medium text-gray-600 mb-2">{t('analytics.tasks.completedByMember')}</p>
                   {data.tasks.overall.done > 0 ? (
-                    <PieChart
-                      segments={data.tasks.by_member.map((m) => ({ label: m.username, value: m.done, color: m.color_hex }))}
-                    />
+                    <PieChart segments={taskSegments(data.tasks, false)} />
                   ) : <p className="text-gray-400 text-sm">{t('analytics.noData')}</p>}
                 </div>
                 <div>
