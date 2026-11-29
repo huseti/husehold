@@ -1162,14 +1162,31 @@ class CookingSuggestionsTests(CookingFixtureMixin, TestCase):
         titles = self._titles(self._suggest().data)
 
         self.assertEqual(titles['craving'], ['Top'])
-        self.assertEqual(titles['top_rated'], ['Mittel'])
-        self.assertEqual(titles['long_ago'], ['Neu', 'Ohne', 'Lang'])  # never cooked first, then longest ago
+        # best 50% of the rated recipes craving left over (Mittel, Lang, Schlecht)
+        self.assertEqual(titles['top_rated'], ['Mittel', 'Lang'])
+        self.assertEqual(titles['long_ago'], ['Neu', 'Ohne'])  # never cooked first, then longest ago
         self.assertEqual(titles['random'], ['Schlecht'])
         self.assertEqual(titles['rest'], [])
         everything = [t for bucket in titles.values() for t in bucket]
         self.assertEqual(len(everything), len(set(everything)))
         self.assertNotIn('NurMittag', everything)  # other meal type is not offered
         self.assertIn('Ohne', everything)  # uncategorized recipes are offered for every meal
+
+    def test_top_rated_is_not_emptied_by_craving(self):
+        # Regression: craving took every 5-star recipe, and top_rated -- then
+        # the best 30% of *all* rated recipes minus craving's -- came out empty.
+        config = CookingPlanConfig.load()
+        config.craving_count, config.top_rating_percentile = 2, 30
+        config.save()
+        self.recipe('Fünf A', [self.dinner], rating=5, cooked_days_ago=30)
+        self.recipe('Fünf B', [self.dinner], rating=5, cooked_days_ago=25)
+        for i in range(5):
+            self.recipe(f'Vier {i}', [self.dinner], rating=4, cooked_days_ago=3)
+
+        titles = self._titles(self._suggest().data)
+
+        self.assertEqual(titles['craving'], ['Fünf A', 'Fünf B'])
+        self.assertEqual(titles['top_rated'], ['Vier 0', 'Vier 1'])  # ceil(30% of 5)
 
     def test_items_carry_rating_and_last_cooked(self):
         self.recipe('Top', [self.dinner], rating=5, cooked_days_ago=2)

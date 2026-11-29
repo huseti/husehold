@@ -100,12 +100,15 @@ def build_suggestions(meal_category_id, exclude_ids=(), seed=None, today=None, c
     craving = ranked[:config.craving_count]
     taken = {s['recipe'].id for s in craving}
 
-    rated = sorted(
-        (s for s in candidates if s['average_rating'] is not None),
+    # The percentile is taken of what craving left over -- craving weighs the
+    # rating heavily, so taking it of *all* rated recipes first and dropping
+    # craving's picks afterwards left this bucket empty most of the time.
+    rated_rest = sorted(
+        (s for s in candidates if s['average_rating'] is not None and s['recipe'].id not in taken),
         key=lambda s: (-s['average_rating'], by_title(s)),
     )
-    top_size = math.ceil(len(rated) * config.top_rating_percentile / 100)
-    top_rated = [s for s in rated[:top_size] if s['recipe'].id not in taken]
+    top_size = math.ceil(len(rated_rest) * config.top_rating_percentile / 100)
+    top_rated = rated_rest[:top_size]
     taken |= {s['recipe'].id for s in top_rated}
 
     long_ago = sorted(
