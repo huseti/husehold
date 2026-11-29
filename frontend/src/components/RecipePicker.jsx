@@ -31,6 +31,7 @@ export default function RecipePicker({
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1e6));
   const [search, setSearch] = useState('');
   const [labelFilter, setLabelFilter] = useState('');
+  const [restSearch, setRestSearch] = useState('');
   const [freeTitle, setFreeTitle] = useState('');
 
   // Dishes already planned this week aren't suggested again (searching still finds them).
@@ -44,6 +45,18 @@ export default function RecipePicker({
       .then((res) => setSuggestions(res.data))
       .catch((err) => console.error('Error loading suggestions:', err));
   }, [meal.id, seed, plannedRecipeIds]);
+
+  // Own search inside the collapsible "everything else" section -- filters
+  // just that list, by title or ingredient like the main search (suggestion
+  // items carry no ingredients, so those are looked up in `recipes`).
+  const restFiltered = useMemo(() => {
+    const rest = suggestions?.rest || [];
+    const q = restSearch.trim().toLowerCase();
+    if (!q) return rest;
+    const byId = new Map(recipes.map((r) => [r.id, r]));
+    return rest.filter((item) => item.title.toLowerCase().includes(q)
+      || (byId.get(item.id)?.ingredients || []).some((i) => i.ingredient_name.toLowerCase().includes(q)));
+  }, [suggestions, restSearch, recipes]);
 
   const searching = search.trim() !== '' || labelFilter !== '';
   const searchResults = useMemo(() => {
@@ -183,7 +196,17 @@ export default function RecipePicker({
                     return (
                       <details key={bucket}>
                         <summary className="cursor-pointer">{heading} <span className="text-sm text-gray-400">({suggestions.rest.length})</span></summary>
-                        <ul className="divide-y mt-1">{suggestions.rest.map(row)}</ul>
+                        <input
+                          type="search"
+                          placeholder={t('cookingPlan.searchPlaceholder')}
+                          aria-label={t('cookingPlan.searchPlaceholder')}
+                          value={restSearch}
+                          onChange={(e) => setRestSearch(e.target.value)}
+                          className="w-full mt-2 px-3 py-2 border border-gray-300 rounded-lg"
+                        />
+                        {restFiltered.length === 0
+                          ? <p className="text-gray-500 mt-2">{t('recipes.noMatches')}</p>
+                          : <ul className="divide-y mt-1">{restFiltered.map(row)}</ul>}
                       </details>
                     );
                   }
