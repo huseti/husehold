@@ -26,6 +26,7 @@ from .services.task_generation import generate_instances_for_range
 from .services import analytics as analytics_service
 from .services import google_calendar as google_calendar_service
 from .services import ingredient_categorization as categorization_service
+from .services import ingredient_units as units_service
 from .services import recipe_import as recipe_import_service
 from .services import social_recipe_import
 from .services import api_usage as api_usage_service
@@ -3414,6 +3415,100 @@ class IngredientCategorizationTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(ingredient.category.name_de, 'Obst & Gemüse')
         self.assertEqual(item.category.name_de, 'Obst & Gemüse')
+
+
+class IngredientUnitPredictionTests(TestCase):
+    """Preferred-unit prediction for new ingredients (services/ingredient_units.py).
+    Units come from the seed migration; the Claude call is always mocked."""
+
+    def setUp(self):
+        self.gram = UnitOfMeasure.objects.get(abbreviation_de='g')
+        self.piece = UnitOfMeasure.objects.get(abbreviation_de='Stk')
+
+    def _reply(self, mock_post, text):
+        response = type('R', (), {})()
+        response.raise_for_status = lambda: None
+        response.json = lambda: {
+            'content': [{'type': 'thinking', 'thinking': ''}, {'type': 'text', 'text': text}],
+            'usage': {'input_tokens': 10, 'output_tokens': 2},
+        }
+        mock_post.return_value = response
+
+    @override_settings(ANTHROPIC_API_KEY='')
+    def test_without_an_api_key_nothing_is_predicted(self):
+        ingredient = Ingredient.objects.create(name='Mehl')
+
+        self.assertIsNone(units_service.assign_preferred_unit(ingredient))
+        ingredient.refresh_from_db()
+        self.assertIsNone(ingredient.preferred_unit)
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_units.requests.post')
+    def test_reply_is_matched_by_name_or_abbreviation_and_saved(self, mock_post):
+        flour = Ingredient.objects.create(name='Mehl')
+        onion = Ingredient.objects.create(name='Zwiebel')
+
+        self._reply(mock_post, 'Gramm')
+        units_service.assign_preferred_unit(flour)
+        self._reply(mock_post, 'Stk.')
+        units_service.assign_preferred_unit(onion)
+
+        flour.refresh_from_db()
+        onion.refresh_from_db()
+        self.assertEqual((flour.preferred_unit, onion.preferred_unit), (self.gram, self.piece))
+        self.assertEqual(ApiUsageRecord.objects.filter(feature='ingredient_unit').count(), 2)
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_units.requests.post')
+    def test_no_fitting_unit_or_unknown_reply_leaves_it_empty(self, mock_post):
+        ingredient = Ingredient.objects.create(name='Fotos drucken')
+        for reply in ('keine', 'Fass'):
+            self._reply(mock_post, reply)
+            self.assertIsNone(units_service.assign_preferred_unit(ingredient))
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_units.requests.post')
+    def test_prompt_carries_household_examples_and_recipe_usage(self, mock_post):
+        Ingredient.objects.create(name='Feta', preferred_unit=self.gram)
+        target = Ingredient.objects.create(name='Hartkäse')
+        recipe = Recipe.objects.create(title='Auflauf')
+        RecipeIngredient.objects.create(recipe=recipe, ingredient=target, unit=self.gram)
+        self._reply(mock_post, 'Gramm')
+
+        units_service.assign_preferred_unit(target)
+
+        body = mock_post.call_args.kwargs['json']
+        self.assertIn('Feta -> Gramm', body['system'])
+        self.assertIn('Gramm (1x)', body['messages'][0]['content'])
+        self.assertNotIn('temperature', body)
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_units.requests.post')
+    def test_a_chosen_unit_is_never_overwritten(self, mock_post):
+        ingredient = Ingredient.objects.create(name='Butter', preferred_unit=self.piece)
+
+        units_service.assign_preferred_unit(ingredient)
+
+        mock_post.assert_not_called()
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_units.requests.post')  # same `requests` module: also answers categorization
+    def test_new_ingredients_get_a_unit_when_created(self, mock_post):
+        user = User.objects.create_user(username='tim', password='pw')
+        client = APIClient()
+        client.force_authenticate(user=user)
+        self._reply(mock_post, 'Gramm')
+
+        client.post('/api/ingredients/', {'name': 'Bulgur'}, format='json')
+        client.post('/api/ingredients/', {'name': 'Couscous', 'preferred_unit': self.piece.id}, format='json')
+        client.post('/api/recipes/', {
+            'title': 'Salat', 'servings': 2, 'ingredients': [{'ingredient_name': 'Quinoa', 'quantity': 100}],
+        }, format='json')
+
+        units = dict(Ingredient.objects.values_list('name', 'preferred_unit'))
+        self.assertEqual(units['Bulgur'], self.gram.id)
+        self.assertEqual(units['Couscous'], self.piece.id)  # picked by hand, kept
+        self.assertEqual(units.get('Quinoa'), self.gram.id)
 
 
 class RecipeImportServiceTests(TestCase):

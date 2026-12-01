@@ -1,4 +1,5 @@
 ﻿import os
+import sys
 from pathlib import Path
 from datetime import timedelta
 from dotenv import load_dotenv
@@ -178,6 +179,15 @@ ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY', '')
 # Also needs the `ffmpeg` binary installed on the server (checked separately,
 # not an env var -- see DEPLOYMENT.md).
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
+
+# The test suite must never reach the real (billed) APIs, even when a dev
+# .env holds real keys: recipe tests create ingredients, and each new one
+# would otherwise trigger real categorization/unit-prediction calls. Tests
+# that exercise an API path set a dummy key via override_settings and mock
+# the HTTP call.
+if len(sys.argv) > 1 and sys.argv[1] == 'test':
+    ANTHROPIC_API_KEY = ''
+    OPENAI_API_KEY = ''
 
 # Nightly backups (DB snapshot + media, one .tar.gz per run) -- see
 # household/management/commands/backup_db.py and DEPLOYMENT.md. BACKUP_DIR

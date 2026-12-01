@@ -3,6 +3,7 @@ from rest_framework import serializers
 from django.contrib.auth.models import User
 from .services.cooking_tasks import get_cooking_entry, leftovers_out_of_order, slot
 from .services.ingredient_categorization import categorize_ingredient
+from .services.ingredient_units import assign_preferred_unit
 from .models import (
     HouseholdMember, HouseholdSettings, ShoppingList, ShoppingListItem, Recipe,
     HouseholdTaskDefinition, HouseholdTaskInstance, HouseholdTaskEvent,
@@ -172,6 +173,7 @@ def get_or_create_ingredient(name, user):
         return alias.ingredient
     ingredient = Ingredient.objects.create(name=name, created_by=user, updated_by=user)
     categorize_ingredient(ingredient)
+    assign_preferred_unit(ingredient)
     return ingredient
 
 class ShoppingListSerializer(serializers.ModelSerializer):

@@ -44,6 +44,7 @@ from .services.cooking_suggestions import build_suggestions
 from .services.analytics import build_analytics
 from .services.cooking_shopping import add_lines_to_list, dish as shopping_dish, free_dish
 from .services.ingredient_categorization import categorize_ingredient, categorize_shopping_item
+from .services.ingredient_units import assign_preferred_unit
 from .services import recipe_import as recipe_import_service
 from .services import social_recipe_import
 from .services.cooking_tasks import (
@@ -445,6 +446,7 @@ class IngredientViewSet(AuditedConfigViewSet):
         # Only auto-assign when the person didn't already pick one themselves.
         if serializer.instance.category_id is None:
             categorize_ingredient(serializer.instance)
+        assign_preferred_unit(serializer.instance)  # no-op if a unit was picked
 
     @action(detail=True, methods=['get'])
     def recipes(self, request, pk=None):
