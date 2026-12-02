@@ -199,9 +199,12 @@ class ShoppingListItemSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'shopping_list', 'title', 'description', 'quantity', 'unit', 'unit_name',
             'ingredient', 'category', 'source', 'is_completed', 'created_by', 'created_by_username',
-            'created_at', 'updated_at',
+            'created_at', 'updated_at', 'client_uuid',
         )
         read_only_fields = ('source', 'created_by')
+        # Uniqueness is handled by the viewset (a repeat create returns the
+        # existing item), not rejected as a validation error.
+        extra_kwargs = {'client_uuid': {'validators': []}}
 
     def get_unit_name(self, obj):
         return str(obj.unit) if obj.unit else None

@@ -1026,6 +1026,46 @@ class PurchaseHistoryTests(TestCase):
         self._toggle(item)
         self.assertEqual(PurchaseRecord.objects.count(), 0)
 
+    def _set(self, item, completed, **extra):
+        return self.client.post('/api/shopping/toggle_completed/', {'id': item.id, 'completed': completed, **extra}, format='json')
+
+    def test_setting_completed_explicitly_is_idempotent(self):
+        # An offline tick replayed late (or twice) must not flip the item back.
+        item = self._item()
+
+        self._set(item, True)
+        self._set(item, True)
+        item.refresh_from_db()
+        self.assertTrue(item.is_completed)
+        self.assertEqual(PurchaseRecord.objects.count(), 1)
+
+        self._set(item, False)
+        self._set(item, False)
+        item.refresh_from_db()
+        self.assertFalse(item.is_completed)
+        self.assertEqual(PurchaseRecord.objects.count(), 0)
+
+    def test_an_offline_tick_is_logged_on_the_day_it_happened(self):
+        two_days_ago = dj_timezone.now() - timedelta(days=2)
+        self._set(self._item('Brot'), True, completed_at=two_days_ago.isoformat())
+        self._set(self._item('Käse'), True, completed_at=(dj_timezone.now() + timedelta(days=1)).isoformat())  # future: ignored
+        self._set(self._item('Eier'), True, completed_at='not a date')
+
+        days = dict(PurchaseRecord.objects.values_list('title', 'purchased_on'))
+        self.assertEqual(days['Brot'], dj_timezone.localtime(two_days_ago).date())
+        self.assertEqual(days['Käse'], dj_timezone.localdate())
+        self.assertEqual(days['Eier'], dj_timezone.localdate())
+
+    def test_a_replayed_create_with_the_same_client_uuid_returns_the_existing_item(self):
+        payload = {'shopping_list': self.shopping_list.id, 'title': 'Hafermilch', 'client_uuid': '6f1c2b1e-9a51-4c87-9d2e-2f2f4e1f0a11'}
+
+        first = self.client.post('/api/shopping/', payload, format='json')
+        again = self.client.post('/api/shopping/', payload, format='json')
+
+        self.assertEqual((first.status_code, again.status_code), (201, 200))
+        self.assertEqual(first.data['id'], again.data['id'])
+        self.assertEqual(ShoppingListItem.objects.filter(title='Hafermilch').count(), 1)
+
     def test_history_survives_deleting_item_and_clearing_completed(self):
         deleted = self._item('Brot')
         cleared = self._item('Butter')

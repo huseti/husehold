@@ -12,7 +12,11 @@ import ShoppingListEditModal from '../components/ShoppingListEditModal';
 import CategoryIcon from '../components/icons/categoryIcons';
 import { unitLabel, localizedName } from '../utils/localized';
 import { CloseGlyph, EditGlyph, CheckGlyph, TrashGlyph } from '../components/icons/uiIcons';
-import { useRevalidate } from '../services/apiCache';
+import { useRevalidate, isNetworkError } from '../services/apiCache';
+import {
+  applyOutbox, dropPendingItem, flushOutbox, isPendingItemId, newClientUuid, pendingOps,
+  queueComplete, queueCreate, OUTBOX_CHANGED_EVENT,
+} from '../services/shoppingOutbox';
 import PageSkeleton from '../components/PageSkeleton';
 import { useUndo } from '../components/UndoProvider';
 import SwipeActions from '../components/SwipeActions';
@@ -51,6 +55,13 @@ export default function ShoppingList() {
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const { deleteWithUndo } = useUndo();
+
+  // Offline support (services/shoppingOutbox.js): changes that couldn't reach
+  // the server wait in an outbox and are laid over the server's items here.
+  const [outboxVersion, setOutboxVersion] = useState(0);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const pendingCount = useMemo(() => pendingOps().length, [outboxVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownItems = useMemo(() => applyOutbox(items, selectedId), [items, selectedId, outboxVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const init = async () => {
@@ -104,6 +115,32 @@ export default function ShoppingList() {
   // Background refresh brought news (e.g. the other person ticked something off).
   useRevalidate(() => (selectedId === null ? reloadLists() : reloadItems()).catch(() => {}));
 
+  // Send queued offline changes, then show the server's state.
+  const syncOutbox = async () => {
+    const sent = await flushOutbox();
+    if (sent && selectedIdRef.current !== null) {
+      const [itemRes] = await Promise.all([shoppingService.getAll(selectedIdRef.current), reloadLists()]);
+      setItems(itemRes.data.results || []);
+    }
+  };
+  const syncOutboxRef = useRef(syncOutbox);
+  syncOutboxRef.current = syncOutbox;
+
+  useEffect(() => {
+    const onChanged = () => setOutboxVersion((v) => v + 1);
+    const onOnline = () => { setOnline(true); syncOutboxRef.current().catch(() => {}); };
+    const onOffline = () => setOnline(false);
+    window.addEventListener(OUTBOX_CHANGED_EVENT, onChanged);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    if (pendingOps().length) syncOutboxRef.current().catch(() => {});
+    return () => {
+      window.removeEventListener(OUTBOX_CHANGED_EVENT, onChanged);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
   const handleCreateList = async (e) => {
     e.preventDefault();
     try {
@@ -142,34 +179,64 @@ export default function ShoppingList() {
 
   const handleAddItem = async (e) => {
     e.preventDefault();
-    try {
-      await shoppingService.create({
-        shopping_list: selectedId,
-        title: itemForm.title,
-        quantity: itemForm.quantity === '' ? null : itemForm.quantity,
-        unit: itemForm.unit === '' ? null : Number(itemForm.unit),
-      });
+    const item = {
+      title: itemForm.title,
+      quantity: itemForm.quantity === '' ? null : itemForm.quantity,
+      unit: itemForm.unit === '' ? null : Number(itemForm.unit),
+    };
+    const clientUuid = newClientUuid();
+    const added = () => {
       setItemForm(emptyItem);
       // Keep the cursor in the name field: items usually get added in a row.
       itemNameRef.current?.focus();
+    };
+    // Queued changes go first, so nothing overtakes them.
+    if (pendingOps().length) {
+      queueCreate(selectedId, item, clientUuid);
+      added();
+      syncOutbox().catch(() => {});
+      return;
+    }
+    try {
+      await shoppingService.create({ shopping_list: selectedId, ...item, client_uuid: clientUuid });
+      added();
       reloadItems();
     } catch (error) {
-      console.error('Error adding item:', error);
+      if (isNetworkError(error)) {
+        queueCreate(selectedId, item, clientUuid);
+        added();
+      } else {
+        console.error('Error adding item:', error);
+      }
     }
   };
 
   const handleToggle = async (id) => {
+    const current = shownItems.find((i) => i.id === id);
+    if (!current) return;
+    const completed = !current.is_completed;
+    if (isPendingItemId(id) || pendingOps().length) {
+      queueComplete(id, completed);
+      syncOutbox().catch(() => {});
+      return;
+    }
     // Tick immediately -- in the shop the tap must feel instant, the reload follows.
-    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, is_completed: !i.is_completed } : i)));
+    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, is_completed: completed } : i)));
     try {
-      await shoppingService.toggle(id);
+      await shoppingService.setCompleted(id, completed);
       reloadItems();
     } catch (error) {
-      console.error('Error toggling item:', error);
+      if (isNetworkError(error)) queueComplete(id, completed);
+      else console.error('Error toggling item:', error);
     }
   };
 
   const handleDeleteItem = (id) => {
+    if (isPendingItemId(id)) {
+      // Only added offline so far -- nothing on the server to delete.
+      dropPendingItem(id);
+      return;
+    }
     const item = items.find((i) => i.id === id);
     if (editingItemId === id) setEditingItemId(null);
     deleteWithUndo({
@@ -218,7 +285,9 @@ export default function ShoppingList() {
     return <PageSkeleton width="max-w-4xl" />;
   }
 
-  const hasCompleted = items.some((i) => i.is_completed);
+  const hasCompleted = shownItems.some((i) => i.is_completed);
+  // Editing and deleting need the server; ticking and adding work offline.
+  const canDelete = (item) => online || isPendingItemId(item.id);
 
   // Thematic clustering, sorted to roughly match a typical supermarket
   // walk (IngredientCategory.sort_order) -- items with no category yet
@@ -227,10 +296,10 @@ export default function ShoppingList() {
   const groupedItems = ingredientCategories
     .map((cat) => ({
       id: cat.id, name: localizedName(cat, i18n.language), icon: cat.icon, color: cat.color_hex,
-      items: openFirst(items.filter((item) => item.category === cat.id)),
+      items: openFirst(shownItems.filter((item) => item.category === cat.id)),
     }))
     .filter((group) => group.items.length > 0);
-  const uncategorizedItems = openFirst(items.filter((item) => item.category === null));
+  const uncategorizedItems = openFirst(shownItems.filter((item) => item.category === null));
   const itemGroups = uncategorizedItems.length > 0
     ? [...groupedItems, { id: 'uncategorized', name: t('shoppingList.uncategorized'), icon: 'other', color: '#9e9e9e', items: uncategorizedItems }]
     : groupedItems;
@@ -278,7 +347,7 @@ export default function ShoppingList() {
             className: 'bg-eucalyptus-500 text-white',
             onAction: () => handleToggle(item.id),
           }}
-          left={{ label: t('recipes.delete'), icon: <TrashGlyph />, className: 'bg-red-500 text-white', onAction: () => handleDeleteItem(item.id) }}
+          left={canDelete(item) ? { label: t('recipes.delete'), icon: <TrashGlyph />, className: 'bg-red-500 text-white', onAction: () => handleDeleteItem(item.id) } : undefined}
           contentClassName="bg-white dark:bg-gray-800 px-4 py-1.5"
         >
         <div className="flex items-center">
@@ -296,11 +365,16 @@ export default function ShoppingList() {
                 <span className="font-medium tabular-nums">{Number(item.quantity)} {unitLabel(units.find((u) => u.id === item.unit), i18n.language)} </span>
               )}
               {item.title}
+              {item.pending && <span className="ml-2 inline-block text-xs text-amber-700">{t('shoppingList.pendingSync')}</span>}
               {item.description && <span className="block text-sm text-gray-500">{item.description}</span>}
             </span>
           </label>
-          <button onClick={() => startEditItem(item)} className="icon-btn hover:text-eucalyptus-600" aria-label={t('shoppingList.editItem')}><EditGlyph /></button>
-          <button onClick={() => handleDeleteItem(item.id)} className="icon-btn hover:text-red-600 !hidden md:!inline-flex" aria-label={t('shoppingList.deleteItem')}><CloseGlyph /></button>
+          {online && !isPendingItemId(item.id) && (
+            <button onClick={() => startEditItem(item)} className="icon-btn hover:text-eucalyptus-600" aria-label={t('shoppingList.editItem')}><EditGlyph /></button>
+          )}
+          {canDelete(item) && (
+            <button onClick={() => handleDeleteItem(item.id)} className="icon-btn hover:text-red-600 !hidden md:!inline-flex" aria-label={t('shoppingList.deleteItem')}><CloseGlyph /></button>
+          )}
         </div>
         </SwipeActions>
       )}
@@ -395,6 +469,11 @@ export default function ShoppingList() {
 
           {selected && (
             <>
+              {(!online || pendingCount > 0) && (
+                <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+                  {!online ? t('shoppingList.offlineBanner', { count: pendingCount }) : t('shoppingList.syncingBanner', { count: pendingCount })}
+                </div>
+              )}
               {/* Sticky: stays reachable while scrolling a long list in the shop.
                   (Below the laptop's sticky navbar; phones have no top bar. Top rather than
                   bottom: a bottom-fixed field fights the iOS keyboard.) */}
@@ -441,7 +520,7 @@ export default function ShoppingList() {
                 </button>
               </form>
 
-              {items.length === 0 ? (
+              {shownItems.length === 0 ? (
                 <div className="bg-white rounded-xl shadow">
                   <EmptyState
                     icon={<TaskIcon icon="shopping" />}
@@ -470,7 +549,7 @@ export default function ShoppingList() {
                 </div>
               )}
 
-              {hasCompleted && (
+              {hasCompleted && online && (
                 <button onClick={handleClearCompleted} className="mt-3 text-sm text-gray-600 hover:text-red-600">
                   {t('shoppingList.clearCompleted')}
                 </button>

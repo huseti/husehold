@@ -393,6 +393,10 @@ class ShoppingListItem(models.Model):
     category = models.ForeignKey(IngredientCategory, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default='manual')
     is_completed = models.BooleanField(default=False)
+    # Set by the app when it adds an item (offline-capable shopping list): a
+    # create replayed after a dropped connection carries the same id, so the
+    # server returns the existing item instead of adding a duplicate.
+    client_uuid = models.UUIDField(null=True, blank=True, unique=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

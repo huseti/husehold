@@ -10,6 +10,13 @@ import { useEffect, useRef } from 'react';
 // Any successful write (POST/PUT/PATCH/DELETE) empties the cache, so a page
 // that reloads after its own change always gets fresh data from the server.
 // In-memory only: a full page reload starts empty.
+//
+// Offline fallback: the answers the shopping list needs (lists, items, units,
+// categories, the own profile) are also kept in localStorage, per user. When
+// such a GET fails with no answer at all -- offline, the server unreachable --
+// the last stored answer is returned instead (statusText 'OK (offline)'), so
+// the list still opens in a shop without reception. Server errors (4xx/5xx)
+// are never masked. See services/shoppingOutbox.js for the writes.
 
 const FRESH_MS = 2000; // younger entries aren't revalidated again (no request storms)
 
@@ -26,6 +33,61 @@ export function clearApiCache() {
   cache.clear();
   generation += 1;
 }
+
+const OFFLINE_PREFIX = 'offline:';
+const OFFLINE_PATHS = ['/shopping-lists/', '/shopping/', '/units/', '/ingredient-categories/', '/members/me/', '/users/me/'];
+const isOfflineCacheable = (config) => OFFLINE_PATHS.includes(config.url);
+
+// The logged-in user's id from the access token, so one device shared by two
+// people never shows one person the other's stored lists.
+function currentUserId() {
+  try {
+    const token = localStorage.getItem('access_token');
+    if (!token) return null;
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return payload.user_id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function offlineKey(key) {
+  const userId = currentUserId();
+  return userId === null ? null : `${OFFLINE_PREFIX}${userId}:${key}`;
+}
+
+function storeOffline(key, response) {
+  const storageKey = offlineKey(key);
+  if (!storageKey) return;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({ data: response.data, savedAt: Date.now() }));
+  } catch {
+    // Storage full or blocked: offline fallback just isn't available.
+  }
+}
+
+function loadOffline(key) {
+  const storageKey = offlineKey(key);
+  if (!storageKey) return null;
+  try {
+    const raw = localStorage.getItem(storageKey);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+// On logout: forget every stored answer on this device.
+export function clearOfflineData() {
+  try {
+    Object.keys(localStorage).filter((k) => k.startsWith(OFFLINE_PREFIX)).forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // nothing stored / storage blocked
+  }
+}
+
+// No answer at all (offline, DNS, server down) -- as opposed to an HTTP error.
+export const isNetworkError = (error) => Boolean(error) && !error.response;
 
 let notifyScheduled = false;
 function notifyRevalidated() {
@@ -70,7 +132,15 @@ export function installApiCache(client) {
     }
 
     const sentInGeneration = generation;
-    const response = await network(config);
+    let response;
+    try {
+      response = await network(config);
+    } catch (error) {
+      const stored = isNetworkError(error) && isOfflineCacheable(config) ? loadOffline(key) : null;
+      if (!stored) throw error;
+      return { data: stored.data, status: 200, statusText: 'OK (offline)', headers: {}, config, request: null };
+    }
+    if (response.status >= 200 && response.status < 300 && isOfflineCacheable(config)) storeOffline(key, response);
     if (sentInGeneration !== generation) return response;
     if (response.status >= 200 && response.status < 300 && store(key, response) && config.skipCache) {
       notifyRevalidated();

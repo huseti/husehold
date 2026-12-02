@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { installApiCache, clearApiCache } from './apiCache';
+import { installApiCache, clearApiCache, clearOfflineData } from './apiCache';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
@@ -21,6 +21,7 @@ api.interceptors.request.use((config) => {
 
 const endSession = () => {
   clearApiCache();
+  clearOfflineData();
   localStorage.removeItem('access_token');
   localStorage.removeItem('refresh_token');
   window.location.href = '/login';
@@ -121,6 +122,11 @@ export const shoppingService = {
   update: (id, data) => api.patch(`/shopping/${id}/`, data),
   delete: (id) => api.delete(`/shopping/${id}/`),
   toggle: (id) => api.post('/shopping/toggle_completed/', { id }),
+  // Explicit state (idempotent): what the app uses, so a tick synced late
+  // from offline can never undo the other person's tick. `completedAt` (ISO)
+  // dates the purchase record when the tick happened offline.
+  setCompleted: (id, completed, completedAt) =>
+    api.post('/shopping/toggle_completed/', { id, completed, ...(completedAt ? { completed_at: completedAt } : {}) }),
 };
 
 export const recipeService = {

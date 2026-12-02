@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.utils import timezone
-from django.utils.dateparse import parse_date
+from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import mixins, viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -322,13 +322,16 @@ class ShoppingListItemViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(shopping_list_id=list_id)
         return queryset
 
-    def _sync_purchase_record(self, item, was_completed):
+    def _sync_purchase_record(self, item, was_completed, purchased_on=None):
         """Ticking an item off logs a purchase; un-ticking it takes that
-        record back. Deleting the item later leaves the record alone."""
+        record back. Deleting the item later leaves the record alone.
+        `purchased_on` is the day it was actually ticked off when that
+        happened offline and is only synced now."""
         if item.is_completed and not was_completed:
             PurchaseRecord.objects.create(
                 title=item.title, quantity=item.quantity, unit=item.unit, ingredient=item.ingredient,
                 shopping_list=item.shopping_list, list_name=item.shopping_list.name, purchased_by=self.request.user, item=item,
+                **({'purchased_on': purchased_on} if purchased_on else {}),
             )
         elif was_completed and not item.is_completed:
             item.purchase_records.all().delete()
@@ -337,6 +340,16 @@ class ShoppingListItemViewSet(viewsets.ModelViewSet):
         was_completed = serializer.instance.is_completed
         item = serializer.save()
         self._sync_purchase_record(item, was_completed)
+
+    def create(self, request, *args, **kwargs):
+        # An offline add replayed after its first attempt did reach the server
+        # (connection dropped before the answer): hand back that item.
+        client_uuid = request.data.get('client_uuid')
+        if client_uuid:
+            existing = self.get_queryset().filter(client_uuid=client_uuid).first()
+            if existing is not None:
+                return Response(self.get_serializer(existing).data, status=status.HTTP_200_OK)
+        return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         extra = {'created_by': self.request.user}
@@ -358,10 +371,29 @@ class ShoppingListItemViewSet(viewsets.ModelViewSet):
         if item is None:
             return Response({'error': 'Item not found'}, status=status.HTTP_404_NOT_FOUND)
         was_completed = item.is_completed
-        item.is_completed = not was_completed
+        # `completed` sets the state explicitly -- what the app sends, so a
+        # tick synced late (offline) can never undo the other person's tick
+        # the way a blind toggle would. Without it: plain toggle (old clients).
+        completed = request.data.get('completed')
+        item.is_completed = (not was_completed) if completed is None else bool(completed)
         item.save()
-        self._sync_purchase_record(item, was_completed)
+        self._sync_purchase_record(item, was_completed, _ticked_on(request.data.get('completed_at')))
         return Response(ShoppingListItemSerializer(item, context={'request': request}).data)
+
+def _ticked_on(value):
+    """The household-local day of an offline tick's client timestamp (ISO
+    datetime), for its purchase record -- or None (use today) when missing,
+    unparseable, in the future, or implausibly old (> 7 days)."""
+    moment = parse_datetime(str(value)) if value else None
+    if moment is None:
+        return None
+    if timezone.is_naive(moment):
+        moment = timezone.make_aware(moment)
+    now = timezone.now()
+    if moment > now or moment < now - timedelta(days=7):
+        return None
+    return timezone.localtime(moment).date()
+
 
 class PurchaseRecordViewSet(viewsets.ReadOnlyModelViewSet):
     """Shopping history. Filter with ?list=<id>, ?q= (name), ?start=&end= (inclusive).
