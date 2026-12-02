@@ -1,11 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadPhosphorLibrary, phosphorIconNames } from '../utils/phosphorLibrary';
+import { loadPhosphorIconNames } from '../utils/phosphorLibrary';
+import LazyPhosphorIcon from './icons/LazyPhosphorIcon';
 import { CloseGlyph } from './icons/uiIcons';
 import { SearchIcon } from './icons/searchIcons';
 import { useSheetDismiss } from '../hooks/useSheetDismiss';
 
 const MAX_SHOWN = 240;
+
+// Renders its icon only once the cell scrolls into view, so opening the picker
+// fetches the ~50 visible icons, not all 240 shown (each is its own small file).
+function VisibleIcon({ name }) {
+  const ref = useRef(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || visible) return undefined;
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return undefined; }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setVisible(true);
+    }, { rootMargin: '200px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible]);
+  return (
+    <span ref={ref} className="inline-flex">
+      {visible ? <LazyPhosphorIcon name={name} /> : <span className="inline-block" style={{ width: '1em', height: '1em' }} />}
+    </span>
+  );
+}
 
 // Picks any Phosphor icon by (English) name. `suggestions` are curated
 // [key, IconComponent] pairs shown above the full, searchable library.
@@ -14,18 +37,17 @@ export default function IconPickerModal({
 }) {
   const { t } = useTranslation();
   const sheetRef = useSheetDismiss(onClose);
-  const [library, setLibrary] = useState(null);
+  const [names, setNames] = useState(null);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    loadPhosphorLibrary().then((mod) => { if (!cancelled) setLibrary(mod); });
+    loadPhosphorIconNames().then((list) => { if (!cancelled) setNames(list); });
     return () => { cancelled = true; };
   }, []);
-
-  const names = useMemo(() => (library ? phosphorIconNames(library) : []), [library]);
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (!names) return [];
     return q ? names.filter((name) => name.toLowerCase().includes(q)) : names;
   }, [names, query]);
 
@@ -73,19 +95,16 @@ export default function IconPickerModal({
           />
         </div>
 
-        {!library && <p className="text-sm text-gray-500">{t('common.loading')}</p>}
-        {library && matches.length === 0 && <p className="text-sm text-gray-500">{t('iconPicker.noMatch')}</p>}
-        {library && matches.length > 0 && (
+        {!names && <p className="text-sm text-gray-500">{t('common.loading')}</p>}
+        {names && matches.length === 0 && <p className="text-sm text-gray-500">{t('iconPicker.noMatch')}</p>}
+        {names && matches.length > 0 && (
           <>
             <div className="grid grid-cols-6 sm:grid-cols-10 gap-2 max-h-[50vh] overflow-y-auto pr-1">
-              {matches.slice(0, MAX_SHOWN).map((name) => {
-                const Icon = library[name];
-                return (
-                  <button key={name} type="button" onClick={() => choose(name)} className={cell(value === name)} title={name}>
-                    <Icon weight="fill" size="1em" aria-hidden="true" />
-                  </button>
-                );
-              })}
+              {matches.slice(0, MAX_SHOWN).map((name) => (
+                <button key={name} type="button" onClick={() => choose(name)} className={cell(value === name)} title={name}>
+                  <VisibleIcon name={name} />
+                </button>
+              ))}
             </div>
             {matches.length > MAX_SHOWN && (
               <p className="text-xs text-gray-500 mt-2">{t('iconPicker.refine', { shown: MAX_SHOWN, count: matches.length })}</p>

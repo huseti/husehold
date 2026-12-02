@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react';
-import { loadPhosphorLibrary, loadedPhosphorLibrary } from '../../utils/phosphorLibrary';
+import { loadPhosphorIcon, loadedPhosphorIcon } from '../../utils/phosphorLibrary';
 
-// Renders any Phosphor icon by name, loading the full library on first use.
-// Until it's loaded (or for an unknown name) an empty 1em box keeps the layout stable.
+// Renders any Phosphor icon by name, loading just that one icon on first use
+// (not the whole library -- see loadPhosphorIcon). Until it's loaded an empty
+// 1em box keeps the layout stable; an unknown name shows `fallback`.
 export default function LazyPhosphorIcon({ name, fallback = null, className = '', ...props }) {
-  const [library, setLibrary] = useState(loadedPhosphorLibrary);
+  // undefined = not loaded yet, null = unknown name, else the component.
+  const [loaded, setLoaded] = useState(() => ({ name, component: loadedPhosphorIcon(name) }));
+  const component = loaded.name === name ? loaded.component : loadedPhosphorIcon(name);
 
   useEffect(() => {
-    if (library) return undefined;
+    if (component !== undefined) return undefined;
     let cancelled = false;
-    loadPhosphorLibrary().then((mod) => { if (!cancelled) setLibrary(mod); });
+    loadPhosphorIcon(name).then((c) => { if (!cancelled) setLoaded({ name, component: c }); });
     return () => { cancelled = true; };
-  }, [library]);
+  }, [name, component]);
 
-  const Component = library?.[name];
+  const Component = component;
   if (Component) return <Component weight="fill" size="1em" className={className} aria-hidden="true" {...props} />;
-  if (library && fallback) return fallback;
+  if (component === null && fallback) return fallback;
   return <span className={`inline-block ${className}`} style={{ width: '1em', height: '1em' }} aria-hidden="true" />;
 }

@@ -871,6 +871,53 @@ Tim asked what's missing for a state-of-the-art app; he picked the 7 proposals b
 - **Cooking history grouped** (RecipeDetail): the API now returns the full log as `meal_history` (was `recent_meal_events`, capped at 10; `meal_events__logged_by` prefetched so it stays one query). Expanding "Kochverlauf" shows three non-overlapping, separately foldable periods -- "Letzter Monat", "Älter als 1 Monat", "Älter als 1 Jahr" -- each with its count; the total stays in the header line ("insgesamt 12×"). Empty periods are hidden; the newest non-empty one starts open.
 - Audit: new step `avatar-preview`; "Foto entfernen" (the invisible hover overlay on the photo) is flagged as overflowing/unpadded -- a false positive.
 
-**Parked (2026-10-15): offline shopping list.** Keep the list usable with bad reception in the shop and sync ticks later. Estimated half a day: (1) service worker precaches the app shell (`vite-plugin-pwa`/Workbox, with versioning so a deploy never keeps serving the old app), (2) persist the shopping GETs of the API cache on the device, (3) an outbox for tick/untick and new items, replayed when back online -- needs the backend toggle changed to an idempotent "set completed = true/false" (replaying a *toggle* could undo the other person's tick), delete/edit stay online-only, (4) an offline/pending banner. Tim decided to leave it for now; do it as its own deploy, separate from other changes.
+**Parked (2026-10-15): offline shopping list** -- now planned as R4 in section 7. Keep the list usable with bad reception in the shop and sync ticks later. Estimated half a day: (1) service worker precaches the app shell (`vite-plugin-pwa`/Workbox, with versioning so a deploy never keeps serving the old app), (2) persist the shopping GETs of the API cache on the device, (3) an outbox for tick/untick and new items, replayed when back online -- needs the backend toggle changed to an idempotent "set completed = true/false" (replaying a *toggle* could undo the other person's tick), delete/edit stay online-only, (4) an offline/pending banner. Tim decided to leave it for now; do it as its own deploy, separate from other changes.
 
-**Still open (minor, from the 2026-10-11 review)**: real-phone testing (touch, iOS Safari dark mode) not done; ESLint not installed in `frontend/`; a ~6 MB frontend chunk (likely the full Phosphor icon set) that could be loaded only when the icon picker opens; first automatic nightly backup to be checked on 2026-10-12; optional USB stick / off-site backup later.
+**Still open (minor, from the 2026-10-11 review)**: real-phone testing (touch, iOS Safari dark mode) not done; ESLint not installed in `frontend/`; a ~6 MB frontend chunk (likely the full Phosphor icon set) that could be loaded only when the icon picker opens (it already is lazy, but every *picked* icon on a page pulls it in -- see R3 in section 7); first automatic nightly backup to be checked on 2026-10-12; optional USB stick / off-site backup later.
+
+## 7. Roadmap (agreed 2026-12-01)
+
+Picked by Tim from a round of suggestions after the 2026-11-29/30 bug-fix sessions. Order below is the suggested build order: the first three are silent-failure / performance fixes, small and independent of each other; the last two are features. Each is its own deploy.
+
+### R1. System status for background jobs (~half a day)
+
+**Why**: the Google Calendar sync failed silently from 2026-10-18 until 2026-11-29 (expired refresh token, only visible as tracebacks in `calendar-sync.log`). The other cron jobs (`send_notifications` every 15 min, `backup_db` nightly) could fail the same way unnoticed. The calendar now tracks its own failures (`GoogleCalendarLink.failing_since`, `calendar_sync_failed` notification); this generalizes that to every job.
+
+- **Backend**: a small `JobRun` record per job (name, last started, last succeeded, last error, consecutive failures), written by each management command (`send_notifications`, `sync_google_calendar`, `backup_db`) via one shared helper/context manager -- success and failure both recorded, never breaking the job itself.
+- **Staleness**, not just errors: each job gets an expected interval (15 min / 15 min / 24 h); "stale" = no success within ~3x that. Catches a job that stopped running entirely (crontab lost, venv broken), not only one that runs and fails.
+- **Settings**: extend the existing "Connected Services" section (`ServiceStatusView`) with one row per job -- green/amber/red dot, "last successful run", last error code.
+- **Notification**: new type `job_failing` (DE/EN, push/email, opt-out like the others), once per outage, same dedup pattern as `calendar_sync_failed` (reference key = outage start). Checked from `send_notifications`. Could replace the dedicated calendar notification or sit next to it -- decide when building.
+- **Known limit**: if the Pi or cron itself is down, nothing on the Pi can report it. Optional add-on: an external dead-man's switch (e.g. a free healthchecks.io check pinged by `send_notifications`) -- a privacy/account decision for Tim, not part of the base scope.
+
+### R2. Close the "first page only" trap everywhere (~1-2 h)
+
+**Why**: list views fetch `/api/...` without paging through, so anything past the API's `PAGE_SIZE` (100) silently disappears. Hit three times already (recipe list, cooking plan, purchase history -- all fixed with `fetchAllPages`). Still affected (as of 2026-12-01): shopping list items per list (`ShoppingList.jsx`, includes ticked-off items), vouchers (`Vouchers.jsx`, grows with archived ones), packing lists (`PackingLists.jsx`), task definitions (`Tasks.jsx`). Small lookups (units, labels, categories, members) won't plausibly reach 100 but should be switched too for consistency.
+
+- Switch every list load to `fetchAllPages` (or an explicit, visible "load more" where a list is meant to be partial), and make each service's `getAll` accept params so that's possible.
+- Guard against regressions: a frontend check or a backend test that fails if a list endpoint is consumed without paging (e.g. grep-based check in CI-less form: a test listing every `*.getAll(` call that isn't wrapped), or simply document the rule in CLAUDE.md.
+- Dashboard's recipe count already uses the API's `count` -- fine as is.
+
+### R3. Load picked icons one by one, not the whole icon library (~1 h)
+
+**Why**: the main bundle is ~1.25 MB, but displaying *any* icon chosen from the icon picker (`LazyPhosphorIcon`) loads the full Phosphor library chunk (~6 MB, ~1500 icons). In use on the Pi (2026-12-01): 7 task definitions + 2 one-off tasks with picked icons (BeerBottle, ToiletPaper, ShoppingCart, TShirt, AirplaneTilt, ...) -- so the Dashboard and the household plan pull 6 MB on every cold start, just for those.
+
+- `LazyPhosphorIcon`: load the single icon module (`@phosphor-icons/react/dist/csr/<Name>.mjs`, a few KB) via `import.meta.glob` (lazy), so Vite emits one tiny chunk per icon.
+- The icon picker keeps loading the full library (it shows them all) -- that's the only place it's needed.
+- Verify with the build output (no 6 MB chunk requested on Dashboard/Tasks in the browser's network tab) and the UI audit screenshots.
+- **Done (2026-12-02)**: `utils/phosphorIconLoaders.js` (an `import.meta.glob` name -> lazy loader map, itself a lazy chunk, ~28 KB gzipped) + `loadPhosphorIcon(name)`; the package index is no longer imported anywhere -- otherwise Rollup shares every icon file between the index chunk and the per-icon chunks, and the picker would fetch ~1450 files. The picker takes its name list from the loader map and renders each cell's icon only once it scrolls into view (IntersectionObserver). Measured on the production build (`vite preview` + Playwright): main bundle unchanged at ~1.25 MB; Dashboard loads no icon library; /tasks loads only its 3 picked icons (~1.7 KB gzipped each); opening the picker ~208 KB (map + ~70 visible icons) instead of 6 MB. Side effect: `dist/` now holds ~1450 small JS files (one per icon), so the deploy's scp copies more files. The ~19 legacy alias names exported only by the package index (Activity, FileSearch, ...) can no longer be picked or shown -- none were in use. An attempt to use `@phosphor-icons/core` (raw SVGs) instead was dropped: adding the dependency was blocked, and the approach above needs no new package.
+
+### R4. Offline shopping list (~half a day; parked since 2026-10-15)
+
+Unchanged from the parked note above: (1) service worker precaches the app shell (`vite-plugin-pwa`/Workbox, versioned so a deploy never keeps serving the old app), (2) persist the shopping GETs of the API cache on the device, (3) an outbox for tick/untick and new items, replayed when back online -- needs the backend toggle changed to an idempotent "set completed = true/false" (replaying a *toggle* could undo the other person's tick), delete/edit stay online-only, (4) an offline/pending banner.
+
+- Additions since then: new items added offline can't get their category/unit from the server until replayed -- show them in "Uncategorized" until then. The purchase history (`PurchaseRecord`, written on tick) must use the time of the tick, not of the replay (send a client timestamp).
+- Do R2 first (the shopping list item load is one of the affected lists, and the offline cache should store the complete list).
+- Needs real-phone testing (iOS Safari PWA in particular -- service worker + Home Screen behaviour differ).
+
+### R5. Clean up -- and extend -- the ingredient catalogue (~half a day, scope to confirm)
+
+**State (2026-12-01)**: 285 entries, 115 of them in no recipe. Every new shopping item is linked to (or creates) a catalogue entry on purpose (`ShoppingListItemViewSet.perform_create` -- remembers its category/unit so they're resolved and billed only once), which is why errands and household goods ("Fotos drucken", "Duschgel Tim", "WC-Stein") live next to real ingredients. Known duplicates: Harzer Roller/Rooler, WC Stein/WC-Stein, Zimt/Zimtpulver, Mehl/Mehl (Type 405), Kräuter (italienische)/italienische Kräuter.
+
+- **Clean up**: one pass with the existing "Zutaten aufräumen (KI)" merge tool, reviewed together with Tim; then delete catalogue entries that are in no recipe, no open shopping item and no purchase history (true leftovers).
+- **Extend (to decide with Tim)**: distinguish *ingredients* (used in recipes) from *shopping-only articles* (household goods, errands) -- e.g. a `kind` field set automatically (from the category, "Drogerie & Haushalt" => article, or in the same Claude call as the unit), so the recipe form's ingredient suggestions, the config's ingredient list and the AI cleanup only deal with real ingredients, while articles keep their remembered category/unit for the shopping list.
+- **Latency follow-up from 2026-12-01**: since unit prediction shipped, adding a *new, unknown* shopping item waits for two Claude calls (category + unit) instead of one, ~1 s more. Fold both into one call returning category + unit (or run the unit prediction after the response) while touching this code.
