@@ -59,6 +59,11 @@ NOTIFICATION_MESSAGES = {
             'body_reconnect': 'Google hat den Zugriff auf den Kalender beendet. '
                               'Bitte in den Einstellungen neu verbinden.',
         },
+        'job_failing': {
+            'subject': 'Hintergrund-Job läuft nicht: {job}',
+            'body': '„{job}“ schlägt seit {since} fehl ({error}).',
+            'body_stale': '„{job}“ ist seit {since} nicht mehr erfolgreich gelaufen.',
+        },
     },
     'en': {
         'task_due_today': {
@@ -102,6 +107,11 @@ NOTIFICATION_MESSAGES = {
             'body': 'Google Calendar has not synced since {since}.',
             'body_reconnect': 'Google revoked access to the calendar. '
                               'Please reconnect it in Settings.',
+        },
+        'job_failing': {
+            'subject': 'Background job not working: {job}',
+            'body': '"{job}" has been failing since {since} ({error}).',
+            'body_stale': '"{job}" has not run successfully since {since}.',
         },
     },
 }
@@ -281,6 +291,33 @@ def notify_calendar_sync_failed(link):
         messages = NOTIFICATION_MESSAGES[notification_language(user)]['calendar_sync_failed']
         body = messages['body_reconnect'] if link.needs_reconnect else messages['body'].format(since=since)
         _notify(user, 'calendar_sync_failed', messages['subject'], body, reference_key=reference_key)
+
+
+# Display names for services/jobs.JOBS, per notification language.
+JOB_NAMES = {
+    'de': {'send_notifications': 'Benachrichtigungen', 'sync_google_calendar': 'Google Kalender-Sync',
+           'backup_db': 'Nächtliches Backup'},
+    'en': {'send_notifications': 'Notifications', 'sync_google_calendar': 'Google Calendar sync',
+           'backup_db': 'Nightly backup'},
+}
+
+
+def notify_job_failing(job_info, reference_key):
+    """One heads-up to the whole household per job outage (`reference_key`
+    marks the outage, see services/jobs.jobs_needing_attention) -- a cron job
+    failing repeatedly, or not having succeeded for a while."""
+    stale = job_info['status'] == 'stale'
+    since_dt = job_info['last_succeeded_at'] if stale else job_info['failing_since']
+    since = timezone.localtime(since_dt).strftime('%d.%m.%Y %H:%M')
+
+    for user in _household():
+        language = notification_language(user)
+        messages = NOTIFICATION_MESSAGES[language]['job_failing']
+        job = JOB_NAMES[language].get(job_info['name'], job_info['name'])
+        body = (messages['body_stale'] if stale else messages['body']).format(
+            job=job, since=since, error=job_info['last_error'] or '?',
+        )
+        _notify(user, 'job_failing', messages['subject'].format(job=job), body, reference_key=reference_key)
 
 
 def send_test_email(user):

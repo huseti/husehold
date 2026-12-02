@@ -548,7 +548,9 @@
     "googleCalendarNeedsReconnect": "Google revoked access, please reconnect.",
     "googleCalendarReconnect": "Reconnect",
     "serviceStatus": "Connected Services",
-    "serviceStatusHint": "Read-only overview of the optional external services configured via the server's .env file -- keys themselves aren't shown or editable here.",
+    "serviceStatusHint": "Read-only overview of the optional external services configured via the server's .env file -- keys themselves aren't shown or editable here. Below: when the background jobs on the server last ran successfully (green = ok, amber = stopped running, red = failing).",
+    "job": {"send_notifications": "Notifications (every 15 min)", "sync_google_calendar": "Google Calendar sync (every 15 min)", "backup_db": "Nightly backup (03:00)"},
+    "jobStatus": {"ok": "Last succeeded {{time}}", "failing": "Failing since {{time}}: {{error}}", "stale": "No successful run since {{time}}", "never": "Never run yet", "disabled": "Not set up"},
     "serviceEmail": "Email (Brevo)",
     "serviceEmailConfigured": "Configured -- sending via {{host}}.",
     "serviceEmailNotConfigured": "Not configured -- notification emails are only printed to the server console.",
@@ -583,7 +585,8 @@
       "packing_trip_tomorrow": "Packing trip starting tomorrow",
       "shopping_purchased": "Shopping was done (items checked off)",
       "shopping_items_added": "New items added to a shopping list",
-      "calendar_sync_failed": "Google Calendar sync stopped working"
+      "calendar_sync_failed": "Google Calendar sync stopped working",
+      "job_failing": "Background job not working (backup, notifications, calendar)"
     },
     "enablePushOnDevice": "Enable push notifications on this device",
     "pushEnabling": "Enabling...",

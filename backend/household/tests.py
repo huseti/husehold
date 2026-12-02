@@ -20,13 +20,14 @@ from .models import (
     CookingPlanConfig, CookingPlanEntry, Ingredient, IngredientCategory, Label, MealEvent, MealTimeCategory, NotificationPreference,
     PurchaseRecord, Recipe, RecipeRating, ShoppingList, ShoppingListItem, UnitOfMeasure, Voucher, VoucherRedemption,
     PackingList, PackingListParticipant, PackingListItem, PackingBucket, PackingBucketItem,
-    GoogleCalendarLink, CalendarEvent, ApiUsageRecord, IngredientAlias, RecipeIngredient,
+    GoogleCalendarLink, CalendarEvent, ApiUsageRecord, IngredientAlias, RecipeIngredient, JobRun,
 )
 from .services.task_generation import generate_instances_for_range
 from .services import analytics as analytics_service
 from .services import google_calendar as google_calendar_service
 from .services import ingredient_categorization as categorization_service
 from .services import ingredient_units as units_service
+from .services import jobs as jobs_service
 from .services import recipe_import as recipe_import_service
 from .services import social_recipe_import
 from .services import api_usage as api_usage_service
@@ -3415,6 +3416,129 @@ class IngredientCategorizationTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(ingredient.category.name_de, 'Obst & Gemüse')
         self.assertEqual(item.category.name_de, 'Obst & Gemüse')
+
+
+class JobHealthTests(TestCase):
+    """Cron job health tracking (services/jobs.py): recording runs, deriving a
+    status, and the one-time job_failing notification per outage."""
+
+    def setUp(self):
+        self.tim = User.objects.create_user(username='tim', password='pw', email='tim@example.com')
+        HouseholdMember.objects.create(user=self.tim, role='member')
+
+    def _fail(self, name, error='boom'):
+        with self.assertRaises(RuntimeError):
+            with jobs_service.track_job(name):
+                raise RuntimeError(error)
+
+    def test_track_job_records_success_and_failure(self):
+        with jobs_service.track_job('send_notifications'):
+            pass
+        row = JobRun.objects.get(name='send_notifications')
+        self.assertIsNotNone(row.last_succeeded_at)
+
+        self._fail('send_notifications', 'db locked')
+        self._fail('send_notifications', 'db locked again')
+        row.refresh_from_db()
+        first_failure = row.failing_since
+        self.assertEqual((row.consecutive_failures, row.last_error), (2, 'db locked again'))
+        self.assertIsNotNone(first_failure)
+
+        with jobs_service.track_job('send_notifications'):
+            pass
+        row.refresh_from_db()
+        self.assertEqual((row.consecutive_failures, row.failing_since, row.last_error), (0, None, ''))
+
+    def test_explicit_fail_marks_the_run_failed_without_raising(self):
+        with jobs_service.track_job('send_notifications') as run:
+            run.fail('invalid_grant')
+
+        self.assertEqual(JobRun.objects.get(name='send_notifications').last_error, 'invalid_grant')
+
+    @override_settings(BACKUP_DIR='')
+    def test_status_disabled_never_ok_stale_failing(self):
+        statuses = {i['name']: i['status'] for i in jobs_service.all_job_statuses()}
+        self.assertEqual(statuses, {
+            'send_notifications': 'never', 'sync_google_calendar': 'disabled', 'backup_db': 'disabled',
+        })
+
+        with jobs_service.track_job('send_notifications'):
+            pass
+        self.assertEqual(jobs_service.job_status('send_notifications')['status'], 'ok')
+
+        later = dj_timezone.now() + timedelta(minutes=46)  # > 3 x 15 min without success
+        self.assertEqual(jobs_service.job_status('send_notifications', now=later)['status'], 'stale')
+
+        self._fail('send_notifications')
+        self.assertEqual(jobs_service.job_status('send_notifications')['status'], 'failing')
+
+    @override_settings(BACKUP_DIR='/mnt/nas')
+    def test_a_failed_backup_notifies_once_per_outage(self):
+        from django.core import mail
+        self._fail('backup_db', 'NAS not mounted')
+
+        call_command('send_notifications', stdout=StringIO())
+        call_command('send_notifications', stdout=StringIO())
+
+        sent = [m for m in mail.outbox if 'Backup' in m.subject]
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0].subject, 'Hintergrund-Job läuft nicht: Nächtliches Backup')
+        self.assertIn('NAS not mounted', sent[0].body)
+
+        with jobs_service.track_job('backup_db'):
+            pass
+        self._fail('backup_db', 'NAS not mounted')  # a new outage notifies again
+        call_command('send_notifications', stdout=StringIO())
+        self.assertEqual(len([m for m in mail.outbox if 'Backup' in m.subject]), 2)
+
+    def test_a_single_failure_of_a_15_minute_job_does_not_notify(self):
+        self._fail('send_notifications')
+
+        self.assertEqual(jobs_service.jobs_needing_attention(), [])
+
+    def test_a_job_that_stopped_running_is_reported_as_stale(self):
+        with jobs_service.track_job('send_notifications'):
+            pass
+
+        later = dj_timezone.now() + timedelta(hours=2)
+        troubled = jobs_service.jobs_needing_attention(now=later)
+
+        self.assertEqual([(info['name'], info['status']) for info, _ in troubled], [('send_notifications', 'stale')])
+
+    def test_calendar_failures_are_left_to_their_own_notification(self):
+        link = GoogleCalendarLink.load()
+        link.refresh_token = 'token'
+        link.save()
+        for _ in range(3):
+            with jobs_service.track_job('sync_google_calendar') as run:
+                run.fail('invalid_grant')
+
+        self.assertEqual(jobs_service.job_status('sync_google_calendar')['status'], 'failing')
+        self.assertEqual(jobs_service.jobs_needing_attention(), [])
+
+    @override_settings(ANTHROPIC_API_KEY='')
+    @patch('household.services.google_calendar.requests.post')
+    def test_the_calendar_command_records_its_failures(self, mock_post):
+        link = GoogleCalendarLink.load()
+        link.refresh_token = 'token'
+        link.save()
+        response = requests.Response()
+        response.status_code = 400
+        response._content = json.dumps({'error': 'invalid_grant'}).encode()
+        mock_post.return_value = response
+
+        call_command('sync_google_calendar', stdout=StringIO(), stderr=StringIO())
+
+        self.assertEqual(JobRun.objects.get(name='sync_google_calendar').last_error, 'invalid_grant')
+
+    def test_service_status_lists_every_job(self):
+        client = APIClient()
+        client.force_authenticate(user=self.tim)
+
+        jobs = client.get('/api/service-status/').data['jobs']
+
+        self.assertEqual([j['name'] for j in jobs], ['send_notifications', 'sync_google_calendar', 'backup_db'])
+        self.assertTrue(all('status' in j and 'last_succeeded_at' in j for j in jobs))
 
 
 class IngredientUnitPredictionTests(TestCase):

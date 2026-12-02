@@ -13,8 +13,13 @@ import { SettingsMenuIcon } from '../components/icons/navIcons';
 const NOTIFICATION_TYPES = [
   'task_due_today', 'task_overdue', 'household_planning_due', 'meal_planning_due', 'cooking_today',
   'voucher_expiring_soon', 'packing_trip_tomorrow', 'shopping_purchased', 'shopping_items_added',
-  'calendar_sync_failed',
+  'calendar_sync_failed', 'job_failing',
 ];
+
+// Cron job health (GET /api/service-status/ -> jobs): dot color per status.
+const JOB_STATUS_DOT = {
+  ok: 'bg-green-500', failing: 'bg-red-500', stale: 'bg-amber-500', never: 'bg-gray-300', disabled: 'bg-gray-300',
+};
 
 const LANGUAGES = [
   { code: 'de', labelKey: 'settings.german' },
@@ -596,6 +601,24 @@ export default function Settings() {
                   </p>
                 </div>
               </li>
+              {(serviceStatus.jobs || []).map((job) => {
+                const when = (iso) => new Date(iso).toLocaleString(i18n.resolvedLanguage);
+                return (
+                  <li key={job.name} className="flex items-start gap-3">
+                    <span className={`mt-1.5 w-2.5 h-2.5 rounded-full flex-shrink-0 ${JOB_STATUS_DOT[job.status] || 'bg-gray-300'}`} />
+                    <div>
+                      <p className="text-sm font-medium">{t(`settings.job.${job.name}`)}</p>
+                      <p className={`text-xs ${job.status === 'failing' ? 'text-red-600' : job.status === 'stale' ? 'text-amber-700' : 'text-gray-500'}`}>
+                        {job.status === 'ok' && t('settings.jobStatus.ok', { time: when(job.last_succeeded_at) })}
+                        {job.status === 'failing' && t('settings.jobStatus.failing', { time: when(job.failing_since), error: job.last_error || '?' })}
+                        {job.status === 'stale' && t('settings.jobStatus.stale', { time: when(job.last_succeeded_at) })}
+                        {job.status === 'never' && t('settings.jobStatus.never')}
+                        {job.status === 'disabled' && t('settings.jobStatus.disabled')}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

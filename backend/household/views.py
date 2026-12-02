@@ -45,6 +45,7 @@ from .services.analytics import build_analytics
 from .services.cooking_shopping import add_lines_to_list, dish as shopping_dish, free_dish
 from .services.ingredient_categorization import categorize_ingredient, categorize_shopping_item
 from .services.ingredient_units import assign_preferred_unit
+from .services import jobs as jobs_service
 from .services import recipe_import as recipe_import_service
 from .services import social_recipe_import
 from .services.cooking_tasks import (
@@ -165,6 +166,12 @@ class ServiceStatusView(APIView):
                 'configured': bool(django_settings.OPENAI_API_KEY),
                 'ffmpeg_available': social_recipe_import.ffmpeg_available(),
             },
+            # Health of the cron jobs (services/jobs.py): status ok / failing /
+            # stale / never / disabled, last success, current failure.
+            'jobs': [
+                {key: info[key] for key in ('name', 'status', 'last_succeeded_at', 'failing_since', 'last_error')}
+                for info in jobs_service.all_job_statuses()
+            ],
         })
 
 class ApiUsageView(APIView):

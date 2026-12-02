@@ -12,6 +12,7 @@ from django.core.mail import send_mail
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.utils import timezone
+from household.services.jobs import track_job
 
 
 # Must exist inside BACKUP_DIR. If the NAS share isn't mounted, BACKUP_DIR is
@@ -55,6 +56,12 @@ class Command(BaseCommand):
                             help="Send the 'backup OK' summary now, regardless of weekday.")
 
     def handle(self, *args, **options):
+        # Health record for Settings/notifications (services/jobs.py); a
+        # failed backup raises CommandError below and is recorded as such.
+        with track_job('backup_db'):
+            self._handle(options)
+
+    def _handle(self, options):
         try:
             result = self._run(force=options['force'])
         except BackupError as e:

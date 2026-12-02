@@ -10,8 +10,9 @@ from household.models import (
 )
 from household.services.notifications import (
     notify_task_due, notify_task_overdue, notify_voucher_expiring, notify_trip_tomorrow,
-    notify_shopping_purchased, notify_shopping_items_added, notify_calendar_sync_failed,
+    notify_shopping_purchased, notify_shopping_items_added, notify_calendar_sync_failed, notify_job_failing,
 )
+from household.services.jobs import jobs_needing_attention, track_job
 
 
 # "Heute kochen wir ..." goes out in the morning, not at midnight -- cook
@@ -44,6 +45,10 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **options):
+        with track_job('send_notifications'):
+            self._handle()
+
+    def _handle(self):
         # Mirrors household.middleware.HouseholdTimezoneMiddleware -- this
         # command runs outside the request cycle, so "today" and reminder
         # times need the same household-configured timezone activated
@@ -125,11 +130,18 @@ class Command(BaseCommand):
         if calendar_failing:
             notify_calendar_sync_failed(calendar_link)
 
+        # Other cron jobs failing repeatedly or no longer running at all
+        # (services/jobs.py) -- one heads-up per outage.
+        troubled_jobs = jobs_needing_attention()
+        for job_info, reference_key in troubled_jobs:
+            notify_job_failing(job_info, reference_key)
+
         timezone.deactivate()
         self.stdout.write(self.style.SUCCESS(
             f'{due_instances.count()} task(s) due today, {processed} checked for notifications, '
             f'{overdue_instances.count()} overdue, '
             f'{expiring_vouchers.count()} voucher(s) expiring soon, {starting_trips.count()} trip(s) starting tomorrow, '
             f'{len(purchased_list_ids)} list(s) with recent purchases, {len(added_list_ids)} list(s) with new items, '
-            f'calendar sync {"failing" if calendar_failing else "ok"}.'
+            f'calendar sync {"failing" if calendar_failing else "ok"}, '
+            f'{len(troubled_jobs)} job(s) needing attention.'
         ))

@@ -714,6 +714,7 @@ class NotificationPreference(models.Model):
         ('shopping_purchased', 'Shopping purchased'),
         ('shopping_items_added', 'New shopping list items'),
         ('calendar_sync_failed', 'Google Calendar sync failing'),
+        ('job_failing', 'Background job failing or not running'),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notification_preferences')
@@ -852,6 +853,26 @@ class GoogleCalendarLink(AuditableMixin):
 
     def __str__(self):
         return 'Google Calendar link'
+
+
+class JobRun(models.Model):
+    """Health record of one cron-driven management command (send_notifications,
+    sync_google_calendar, backup_db -- see services/jobs.py), one row per job,
+    written by the job itself on every run. Lets Settings show when each job
+    last succeeded, and send_notifications warn the household when one keeps
+    failing or has stopped running altogether -- the calendar sync once failed
+    silently for six weeks."""
+    name = models.CharField(max_length=40, unique=True)
+    last_started_at = models.DateTimeField(null=True, blank=True)
+    last_succeeded_at = models.DateTimeField(null=True, blank=True)
+    # Start of the current run of failures (None while healthy) -- also the
+    # dedup key for the one-time "job failing" notification per outage.
+    failing_since = models.DateTimeField(null=True, blank=True)
+    consecutive_failures = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=255, blank=True)
+
+    def __str__(self):
+        return self.name
 
 
 class CalendarEvent(models.Model):

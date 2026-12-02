@@ -319,6 +319,8 @@ Before writing, it checks the snapshot -- SQLite `integrity_check`, at least one
 
 After an intentional bulk delete that trips the shrink check, run it once by hand with `--force`. `--report` sends the summary mail immediately (handy to test email).
 
+**Job health (all three cron jobs)**: `send_notifications`, `sync_google_calendar` and `backup_db` each record every run in the `JobRun` table (`household/services/jobs.py`). Settings → Connected Services shows per job when it last succeeded, or since when it has been failing / not running; and `send_notifications` sends a one-time `job_failing` notification (push/email, opt-out per member) per outage -- a backup failure right away (on top of the alert mail above), the 15-minute jobs after 2 failed runs in a row, and any job that hasn't succeeded for 3x its interval (e.g. the crontab got lost). Calendar *failures* keep their own `calendar_sync_failed` notification. Limit: if the Pi or cron itself is down, nothing on the Pi can report it.
+
 **FritzBox side** (`http://fritz.box`):
 1. Heimnetz → USB / Speicher (newer firmware: Heimnetz → Speicher (NAS)) -- enable the NAS and SMB.
 2. System → FRITZ!Box-Benutzer -- add a user `pi-backup` with only "Zugang zu NAS-Inhalten" (read + write). A dedicated user means the password stored on the Pi can't touch the router's admin settings.

@@ -2,6 +2,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from household.services import google_calendar
+from household.services.jobs import track_job
 
 
 class Command(BaseCommand):
@@ -14,12 +15,14 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **options):
-        try:
-            count = google_calendar.sync()
-        except google_calendar.SyncError as exc:
-            self.stderr.write(f'{timezone.now():%Y-%m-%d %H:%M} Sync failed: {exc}')
-            return
-        if count is None:
-            self.stdout.write('No Google Calendar connected (or sync disabled) -- nothing to do.')
-        else:
-            self.stdout.write(self.style.SUCCESS(f'Synced {count} event(s).'))
+        with track_job('sync_google_calendar') as run:
+            try:
+                count = google_calendar.sync()
+            except google_calendar.SyncError as exc:
+                run.fail(exc.code)
+                self.stderr.write(f'{timezone.now():%Y-%m-%d %H:%M} Sync failed: {exc}')
+                return
+            if count is None:
+                self.stdout.write('No Google Calendar connected (or sync disabled) -- nothing to do.')
+            else:
+                self.stdout.write(self.style.SUCCESS(f'Synced {count} event(s).'))

@@ -548,7 +548,9 @@
     "googleCalendarNeedsReconnect": "Google hat den Zugriff beendet, bitte neu verbinden.",
     "googleCalendarReconnect": "Neu verbinden",
     "serviceStatus": "Verbundene Dienste",
-    "serviceStatusHint": "Nur-Lese-Übersicht der optionalen externen Dienste, die über die .env-Datei des Servers konfiguriert werden -- die Schlüssel selbst werden hier weder angezeigt noch bearbeitet.",
+    "serviceStatusHint": "Nur-Lese-Übersicht der optionalen externen Dienste, die über die .env-Datei des Servers konfiguriert werden -- die Schlüssel selbst werden hier weder angezeigt noch bearbeitet. Darunter: wann die Hintergrund-Jobs auf dem Server zuletzt erfolgreich gelaufen sind (grün = ok, gelb = läuft nicht mehr, rot = schlägt fehl).",
+    "job": {"send_notifications": "Benachrichtigungen (alle 15 Min.)", "sync_google_calendar": "Google Kalender-Sync (alle 15 Min.)", "backup_db": "Nächtliches Backup (03:00)"},
+    "jobStatus": {"ok": "Zuletzt erfolgreich {{time}}", "failing": "Schlägt seit {{time}} fehl: {{error}}", "stale": "Seit {{time}} nicht mehr erfolgreich gelaufen", "never": "Noch nie gelaufen", "disabled": "Nicht eingerichtet"},
     "serviceEmail": "E-Mail (Brevo)",
     "serviceEmailConfigured": "Konfiguriert -- Versand über {{host}}.",
     "serviceEmailNotConfigured": "Nicht konfiguriert -- Benachrichtigungs-E-Mails werden nur in der Server-Konsole ausgegeben.",
@@ -583,7 +585,8 @@
       "packing_trip_tomorrow": "Reise startet morgen",
       "shopping_purchased": "Einkauf wurde getätigt (Artikel abgehakt)",
       "shopping_items_added": "Neue Artikel auf einer Einkaufsliste",
-      "calendar_sync_failed": "Google Kalender-Sync funktioniert nicht mehr"
+      "calendar_sync_failed": "Google Kalender-Sync funktioniert nicht mehr",
+      "job_failing": "Hintergrund-Job läuft nicht (Backup, Benachrichtigungen, Kalender)"
     },
     "enablePushOnDevice": "Push-Benachrichtigungen auf diesem Gerät aktivieren",
     "pushEnabling": "Wird aktiviert...",
