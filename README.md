@@ -191,6 +191,7 @@ Access at: `https://<pi-ip>` (self-signed cert — browser warns once per device
 2. Create serializer in `backend/household/serializers.py`
 3. Create viewset in `backend/household/views.py`
 4. Register in `backend/household/urls.py`
+5. Add its client methods in `frontend/src/services/api.js` -- list reads via `getAllPages(path, params)`, never a bare `api.get`: list endpoints are paginated (`PAGE_SIZE` 100) and `getAllPages` fetches every page, returning page 1's response with all rows in `results`. Only an explicit `page` param returns a single page (used by `LookupEditor`'s "load more")
 
 ### Add a new page
 

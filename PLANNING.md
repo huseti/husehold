@@ -896,6 +896,7 @@ Picked by Tim from a round of suggestions after the 2026-11-29/30 bug-fix sessio
 - Switch every list load to `fetchAllPages` (or an explicit, visible "load more" where a list is meant to be partial), and make each service's `getAll` accept params so that's possible.
 - Guard against regressions: a frontend check or a backend test that fails if a list endpoint is consumed without paging (e.g. grep-based check in CI-less form: a test listing every `*.getAll(` call that isn't wrapped), or simply document the rule in CLAUDE.md.
 - Dashboard's recipe count already uses the API's `count` -- fine as is.
+- **Done (2026-12-02)**: fixed centrally instead of per call site -- `getAllPages(path, params)` in `services/api.js` fetches every page and returns page 1's response shape with all rows in `results` (`next` cleared), so the ~40 call sites reading `res.data.results` stay unchanged. All 16 list reads (`getAll`/`getRange`/`getByList`/`getByBucket`, incl. the `lookupService` factory) use it; an explicit `page` param still returns just that page (LookupEditor's "load more"); plain-array responses pass through. `fetchAllPages` is kept as a thin wrapper. The guard is a rule in CLAUDE.md rather than an automated check. Verified with Playwright against a local backend run with `PAGE_SIZE` 5 (a throwaway settings override, not committed): every list request on all 11 pages fetched all its pages (16 of them multi-page), the recipe list showed 32/32, and the config's "load more" still pages.
 
 ### R3. Load picked icons one by one, not the whole icon library (~1 h)
 

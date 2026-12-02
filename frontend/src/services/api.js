@@ -69,6 +69,28 @@ api.interceptors.response.use(
   }
 );
 
+// List endpoints are paginated (PAGE_SIZE 100 on the backend). Every list
+// call goes through this, so callers always get *all* rows: the first page's
+// response, with `results` holding every page and `next` cleared -- the same
+// shape as before, so call sites reading `res.data.results` don't change.
+// A caller asking for one specific `page` (LookupEditor's "load more") gets
+// exactly that page. Non-paginated responses (plain arrays) pass through.
+const getAllPages = async (path, params = {}) => {
+  const first = await api.get(path, { params });
+  if (params.page || Array.isArray(first.data) || !first.data?.next) return first;
+  const results = [...(first.data.results || [])];
+  let page = 2;
+  let next = first.data.next;
+  while (next) {
+    // eslint-disable-next-line no-await-in-loop -- pages must be read in order
+    const res = await api.get(path, { params: { ...params, page } });
+    results.push(...(res.data.results || []));
+    next = res.data.next;
+    page += 1;
+  }
+  return { ...first, data: { ...first.data, results, next: null } };
+};
+
 export const authService = {
   login: (username, password) =>
     api.post('/auth/token/', { username, password }),
@@ -78,7 +100,7 @@ export const authService = {
 };
 
 export const shoppingListService = {
-  getAll: () => api.get('/shopping-lists/'),
+  getAll: () => getAllPages('/shopping-lists/'),
   create: (data) => api.post('/shopping-lists/', data),
   update: (id, data) => api.patch(`/shopping-lists/${id}/`, data),
   delete: (id) => api.delete(`/shopping-lists/${id}/`),
@@ -89,12 +111,12 @@ export const shoppingListService = {
 };
 
 export const purchaseService = {
-  getAll: (params) => api.get('/purchases/', { params }),
+  getAll: (params) => getAllPages('/purchases/', params),
   summary: (params) => api.get('/purchases/summary/', { params }),
 };
 
 export const shoppingService = {
-  getAll: (listId) => api.get('/shopping/', { params: { list: listId } }),
+  getAll: (listId) => getAllPages('/shopping/', { list: listId }),
   create: (data) => api.post('/shopping/', data),
   update: (id, data) => api.patch(`/shopping/${id}/`, data),
   delete: (id) => api.delete(`/shopping/${id}/`),
@@ -102,7 +124,7 @@ export const shoppingService = {
 };
 
 export const recipeService = {
-  getAll: (params) => api.get('/recipes/', { params }),
+  getAll: (params) => getAllPages('/recipes/', params),
   get: (id) => api.get(`/recipes/${id}/`),
   create: (data) => api.post('/recipes/', data),
   update: (id, data) => api.patch(`/recipes/${id}/`, data),
@@ -121,26 +143,21 @@ export const recipeImportService = {
 
 // Small config-editable lookup tables share one CRUD shape.
 const lookupService = (path) => ({
-  getAll: (params) => api.get(`/${path}/`, { params }),
+  getAll: (params) => getAllPages(`/${path}/`, params),
   create: (data) => api.post(`/${path}/`, data),
   update: (id, data) => api.patch(`/${path}/${id}/`, data),
   delete: (id) => api.delete(`/${path}/${id}/`),
 });
 
-// Fetches every page of a paginated list (the API returns 100 items per page).
+// Every row of a service's list as a plain array. Kept for existing callers;
+// service list calls already return all pages (see getAllPages above).
 export const fetchAllPages = async (service, params = {}) => {
-  const results = [];
-  let page = 1;
-  for (;;) {
-    const response = await service.getAll({ ...params, page });
-    results.push(...(response.data.results || []));
-    if (!response.data.next) return results;
-    page += 1;
-  }
+  const response = await service.getAll(params);
+  return Array.isArray(response.data) ? response.data : (response.data.results || []);
 };
 
 export const mealEventService = {
-  getAll: (params) => api.get('/meal-events/', { params }),
+  getAll: (params) => getAllPages('/meal-events/', params),
   create: (data) => api.post('/meal-events/', data),
   delete: (id) => api.delete(`/meal-events/${id}/`),
 };
@@ -163,7 +180,7 @@ export const labelService = lookupService('labels');
 export const mealCategoryService = lookupService('meal-categories');
 
 export const taskDefinitionService = {
-  getAll: () => api.get('/task-definitions/'),
+  getAll: () => getAllPages('/task-definitions/'),
   create: (data) => api.post('/task-definitions/', data),
   update: (id, data) => api.patch(`/task-definitions/${id}/`, data),
   delete: (id, confirm = false) =>
@@ -171,7 +188,7 @@ export const taskDefinitionService = {
 };
 
 export const taskInstanceService = {
-  getRange: (start, end) => api.get('/task-instances/', { params: { start, end } }),
+  getRange: (start, end) => getAllPages('/task-instances/', { start, end }),
   create: (data) => api.post('/task-instances/', data),
   reassign: (id, assignedTo) => api.post(`/task-instances/${id}/reassign/`, { assigned_to: assignedTo }),
   snooze: (id) => api.post(`/task-instances/${id}/snooze/`),
@@ -184,7 +201,7 @@ export const taskInstanceService = {
 };
 
 export const memberService = {
-  getAll: () => api.get('/members/'),
+  getAll: () => getAllPages('/members/'),
   getMe: () => api.get('/members/me/'),
   update: (id, data) => api.patch(`/members/${id}/`, data),
   uploadAvatar: (id, file) => {
@@ -201,7 +218,7 @@ export const householdSettingsService = {
 };
 
 export const notificationPreferenceService = {
-  getAll: () => api.get('/notification-preferences/'),
+  getAll: () => getAllPages('/notification-preferences/'),
   update: (prefs) => api.patch('/notification-preferences/', prefs),
 };
 
@@ -234,7 +251,7 @@ export const pushSubscriptionService = {
 };
 
 export const voucherService = {
-  getAll: () => api.get('/vouchers/'),
+  getAll: () => getAllPages('/vouchers/'),
   create: (data) => api.post('/vouchers/', data),
   update: (id, data) => api.patch(`/vouchers/${id}/`, data),
   delete: (id) => api.delete(`/vouchers/${id}/`),
@@ -243,7 +260,7 @@ export const voucherService = {
 };
 
 export const cookingPlanEntryService = {
-  getRange: (start, end) => api.get('/cooking-plan-entries/', { params: { start, end } }),
+  getRange: (start, end) => getAllPages('/cooking-plan-entries/', { start, end }),
   create: (data) => api.post('/cooking-plan-entries/', data),
   update: (id, data) => api.patch(`/cooking-plan-entries/${id}/`, data),
   delete: (id) => api.delete(`/cooking-plan-entries/${id}/`),
@@ -263,7 +280,7 @@ export const cookingSuggestionService = {
 };
 
 export const packingListService = {
-  getAll: () => api.get('/packing-lists/'),
+  getAll: () => getAllPages('/packing-lists/'),
   create: (data) => api.post('/packing-lists/', data),
   update: (id, data) => api.patch(`/packing-lists/${id}/`, data),
   delete: (id) => api.delete(`/packing-lists/${id}/`),
@@ -275,7 +292,7 @@ export const packingListService = {
 };
 
 export const packingItemService = {
-  getByList: (listId) => api.get('/packing-items/', { params: { list: listId } }),
+  getByList: (listId) => getAllPages('/packing-items/', { list: listId }),
   create: (data) => api.post('/packing-items/', data),
   update: (id, data) => api.patch(`/packing-items/${id}/`, data),
   delete: (id) => api.delete(`/packing-items/${id}/`),
@@ -284,7 +301,7 @@ export const packingItemService = {
 export const packingBucketService = lookupService('packing-buckets');
 
 export const packingBucketItemService = {
-  getByBucket: (bucketId) => api.get('/packing-bucket-items/', { params: { bucket: bucketId } }),
+  getByBucket: (bucketId) => getAllPages('/packing-bucket-items/', { bucket: bucketId }),
   create: (data) => api.post('/packing-bucket-items/', data),
   update: (id, data) => api.patch(`/packing-bucket-items/${id}/`, data),
   delete: (id) => api.delete(`/packing-bucket-items/${id}/`),
@@ -305,7 +322,7 @@ export const googleCalendarService = {
 };
 
 export const calendarEventService = {
-  getRange: (start, end) => api.get('/calendar-events/', { params: { start, end } }),
+  getRange: (start, end) => getAllPages('/calendar-events/', { start, end }),
 };
 
 export default api;
