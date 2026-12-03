@@ -105,6 +105,15 @@ class Ingredient(AuditableMixin):
     preferred_unit = models.ForeignKey(
         UnitOfMeasure, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
     )
+    # Every shopping list item gets a catalogue entry too (so its category/
+    # unit are remembered), which mixes household goods and errands ("WC-Stein",
+    # "Fotos drucken") into the ingredients. `kind` tells them apart: recipe
+    # suggestions and the config's ingredient list show only ingredients.
+    # Set automatically (services/ingredient_enrichment.py), correctable.
+    KIND_INGREDIENT = 'ingredient'
+    KIND_ARTICLE = 'article'
+    KIND_CHOICES = [(KIND_INGREDIENT, 'Ingredient'), (KIND_ARTICLE, 'Shopping article')]
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=KIND_INGREDIENT)
 
     class Meta:
         ordering = ['name']

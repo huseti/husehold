@@ -43,8 +43,8 @@ from .services import ingredient_dedup, ingredient_merge
 from .services.cooking_suggestions import build_suggestions
 from .services.analytics import build_analytics
 from .services.cooking_shopping import add_lines_to_list, dish as shopping_dish, free_dish
-from .services.ingredient_categorization import categorize_ingredient, categorize_shopping_item
-from .services.ingredient_units import assign_preferred_unit
+from .services.ingredient_categorization import categorize_shopping_item
+from .services.ingredient_enrichment import enrich_ingredient
 from .services import jobs as jobs_service
 from .services import recipe_import as recipe_import_service
 from .services import social_recipe_import
@@ -473,6 +473,9 @@ class IngredientViewSet(AuditedConfigViewSet):
 
     def get_queryset(self):
         queryset = Ingredient.objects.annotate(recipe_count=Count('recipe_lines', distinct=True)).prefetch_related('aliases')
+        kind = self.request.query_params.get('kind')
+        if kind:
+            queryset = queryset.filter(kind=kind)
         q = self.request.query_params.get('q')
         if q:
             # Searching finds an ingredient by any of its alternative names too.
@@ -482,10 +485,9 @@ class IngredientViewSet(AuditedConfigViewSet):
 
     def perform_create(self, serializer):
         super().perform_create(serializer)
-        # Only auto-assign when the person didn't already pick one themselves.
-        if serializer.instance.category_id is None:
-            categorize_ingredient(serializer.instance)
-        assign_preferred_unit(serializer.instance)  # no-op if a unit was picked
+        # Fills only what the person didn't pick themselves (category, unit);
+        # the kind comes from the form (default: ingredient).
+        enrich_ingredient(serializer.instance)
 
     @action(detail=True, methods=['get'])
     def recipes(self, request, pk=None):

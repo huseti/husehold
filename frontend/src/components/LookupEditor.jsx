@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CloseGlyph } from './icons/uiIcons';
 import IconPickerModal from './IconPickerModal';
@@ -9,6 +9,10 @@ import IconPickerModal from './IconPickerModal';
 // { key, labelKey, type: 'text' | 'number' | 'color' | 'checkbox', className? }.
 // Optional: renderExtra(item, reload) adds content under a row; changing
 // reloadKey reloads the list (e.g. after a merge changed it from outside).
+// filter: { key, options: [{ value, label }], defaultValue } -- a select next
+//   to the search that narrows the list server-side (?key=value; '' = all).
+// initialSearch / defaultOpen / highlightId: deep-link entry (open the
+//   section, pre-fill the search, mark and scroll to one row).
 
 function errorMessage(error, t) {
   if (error.response?.status === 409) return t('recipeConfig.inUse');
@@ -48,10 +52,15 @@ function IconField({ field, value, color, onChange }) {
   );
 }
 
-function Row({ item, fields, onUpdate, onDelete, extra }) {
+function Row({ item, fields, onUpdate, onDelete, extra, highlighted = false }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(item);
   const [error, setError] = useState('');
+  const rowRef = useRef(null);
+
+  useEffect(() => {
+    if (highlighted) rowRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [highlighted]);
 
   useEffect(() => setDraft(item), [item]);
 
@@ -75,7 +84,7 @@ function Row({ item, fields, onUpdate, onDelete, extra }) {
   };
 
   return (
-    <div>
+    <div ref={rowRef} className={highlighted ? 'rounded-lg ring-2 ring-eucalyptus-400 bg-eucalyptus-50 px-2 -mx-2' : ''}>
       <div className="flex flex-wrap items-center gap-2 py-1">
         {fields.map((field, index) => {
           if (field.type === 'checkbox') {
@@ -153,11 +162,17 @@ function Row({ item, fields, onUpdate, onDelete, extra }) {
 
 export default function LookupEditor({
   titleKey, service, fields, newItemDefaults, searchable = false, onChanged, renderExtra, reloadKey = 0,
+  filter = null, initialSearch = '', defaultOpen = false, highlightId = null,
 }) {
   const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [newItem, setNewItem] = useState(newItemDefaults);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
+  const [filterValue, setFilterValue] = useState(filter?.defaultValue ?? '');
+  const detailsRef = useRef(null);
+  useEffect(() => {
+    if (defaultOpen && detailsRef.current) detailsRef.current.open = true;
+  }, [defaultOpen]);
   const [error, setError] = useState('');
   const [total, setTotal] = useState(null);
   const [page, setPage] = useState(1);
@@ -168,6 +183,7 @@ export default function LookupEditor({
   // Searchable lists (ingredients) filter server-side as well.
   const fetchPage = (pageNumber) => service.getAll({
     ...(searchable && search.trim() ? { q: search.trim() } : {}),
+    ...(filter && filterValue ? { [filter.key]: filterValue } : {}),
     page: pageNumber,
   });
 
@@ -222,7 +238,7 @@ export default function LookupEditor({
       load().catch((err) => console.error('Error loading config list:', err));
     }, searchable ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [search, reloadKey]);
+  }, [search, reloadKey, filterValue]);
 
   const handleUpdate = async (id, changes) => {
     const response = await service.update(id, changes);
@@ -252,23 +268,37 @@ export default function LookupEditor({
   };
 
   return (
-    <details className="border-t py-3">
+    <details ref={detailsRef} className="border-t py-3">
       <summary className="cursor-pointer font-medium">{t(titleKey)} <span className="text-sm text-gray-400">({total ?? items.length})</span></summary>
       <div className="mt-3">
-        {searchable && (
-          <input
-            type="search"
-            placeholder={t('recipeConfig.search')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full px-3 py-1.5 border border-gray-300 rounded-lg mb-2"
-          />
+        {(searchable || filter) && (
+          <div className="flex flex-wrap gap-2 mb-2">
+            {searchable && (
+              <input
+                type="search"
+                placeholder={t('recipeConfig.search')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="flex-1 min-w-40 px-3 py-1.5 border border-gray-300 rounded-lg"
+              />
+            )}
+            {filter && (
+              <select
+                value={filterValue}
+                onChange={(e) => setFilterValue(e.target.value)}
+                aria-label={t('recipeConfig.filter')}
+                className="px-3 py-1.5 border border-gray-300 rounded-lg"
+              >
+                {filter.options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </select>
+            )}
+          </div>
         )}
         <div className={searchable ? 'max-h-80 overflow-y-auto' : ''}>
           {items.map((item) => (
             <Row
               key={item.id} item={item} fields={fields} onUpdate={handleUpdate} onDelete={handleDelete}
-              extra={renderExtra?.(item, load)}
+              extra={renderExtra?.(item, load)} highlighted={item.id === highlightId}
             />
           ))}
         </div>

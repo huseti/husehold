@@ -11,6 +11,7 @@ import { asClickableUrl } from '../utils/sourceDisplay';
 import { CloseGlyph, ExpandCaret } from './icons/uiIcons';
 import { pillStyle } from '../utils/colorContrast';
 import { groupByPeriod } from '../utils/historyPeriods';
+import { ingredientCatalogUrl } from '../utils/catalogLinks';
 
 const SOURCE_TYPE_KEYS = { manual: 'sourceTypeManual', website: 'sourceTypeWebsite', photo: 'sourceTypePhoto', text: 'sourceTypeText', social: 'sourceTypeSocial' };
 
@@ -21,6 +22,14 @@ export default function RecipeDetail({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  // Jump to the ingredient in the catalogue; this page's entry is first
+  // rewritten to /recipes?open=<id>, so Back reopens this very recipe.
+  const openInCatalog = (event, line) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; // new tab etc.: let the browser do it
+    event.preventDefault();
+    navigate(`/recipes?open=${recipe.id}`, { replace: true });
+    navigate(ingredientCatalogUrl(line.ingredient, line.ingredient_name));
+  };
   const [servings, setServings] = useState(recipe.servings);
   const [showCookForm, setShowCookForm] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -169,7 +178,14 @@ export default function RecipeDetail({
                 <li key={line.id}>
                   {amount && <span className="font-medium">{amount} </span>}
                   {line.unit && <span>{unitLabel(units.find((u) => u.id === line.unit), i18n.language)} </span>}
-                  {line.ingredient_name}
+                  <a
+                    href={ingredientCatalogUrl(line.ingredient, line.ingredient_name)}
+                    onClick={(e) => openInCatalog(e, line)}
+                    className="decoration-dotted decoration-gray-400 underline-offset-4 hover:underline hover:text-eucalyptus-700 print:no-underline"
+                    title={t('recipes.openInCatalog')}
+                  >
+                    {line.ingredient_name}
+                  </a>
                   {line.note && <span className="text-gray-500">, {line.note}</span>}
                 </li>
               );

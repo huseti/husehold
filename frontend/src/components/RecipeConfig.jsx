@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import LookupEditor from './LookupEditor';
 import {
@@ -74,6 +74,15 @@ export default function RecipeConfig() {
   }, []);
 
   const categoryOptions = ingredientCategories.map((c) => ({ value: c.id, label: localizedName(c, i18n.language) }));
+  const kindOptions = [
+    { value: 'ingredient', label: t('recipeConfig.kindIngredient') },
+    { value: 'article', label: t('recipeConfig.kindArticle') },
+  ];
+  // Deep link from a recipe (utils/catalogLinks.js): open the ingredient list
+  // searched for that name, across both kinds, with the row marked.
+  const [searchParams] = useSearchParams();
+  const linkedId = Number(searchParams.get('ingredient')) || null;
+  const linkedName = searchParams.get('name') || '';
   const unitOptions = units.map((u) => ({ value: u.id, label: unitLabel(u, i18n.language) }));
 
   // Under each ingredient: how many recipes use it, and its alternative
@@ -152,14 +161,28 @@ export default function RecipeConfig() {
         service={ingredientService}
         fields={[
           { key: 'name', labelKey: 'recipeConfig.name', type: 'text' },
+          { key: 'kind', type: 'select', valueType: 'string', options: kindOptions, className: 'w-32' },
           { key: 'category', labelKey: 'recipeConfig.ingredientCategory', type: 'select', options: categoryOptions, emptyLabelKey: 'recipeConfig.none', className: 'w-44' },
           { key: 'preferred_unit', labelKey: 'recipeConfig.preferredUnit', type: 'select', options: unitOptions, emptyLabelKey: 'recipeConfig.noPreferredUnit', className: 'w-36' },
           { key: 'default_excluded_from_shopping_list', labelKey: 'recipeConfig.excludeFromShopping', type: 'checkbox' },
         ]}
-        newItemDefaults={{ name: '', category: null, preferred_unit: null }}
+        newItemDefaults={{ name: '', kind: 'ingredient', category: null, preferred_unit: null }}
         searchable
         renderExtra={renderIngredientExtra}
         reloadKey={ingredientReloadKey}
+        filter={{
+          key: 'kind',
+          defaultValue: linkedId ? '' : 'ingredient',
+          options: [
+            { value: 'ingredient', label: t('recipeConfig.filterIngredients') },
+            { value: 'article', label: t('recipeConfig.filterArticles') },
+            { value: '', label: t('recipeConfig.filterAll') },
+          ],
+        }}
+        key={linkedId ? `linked-${linkedId}` : 'ingredients'}
+        initialSearch={linkedName}
+        defaultOpen={Boolean(linkedId)}
+        highlightId={linkedId}
       />
     </div>
   );

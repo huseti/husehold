@@ -2,8 +2,7 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from .services.cooking_tasks import get_cooking_entry, leftovers_out_of_order, slot
-from .services.ingredient_categorization import categorize_ingredient
-from .services.ingredient_units import assign_preferred_unit
+from .services.ingredient_enrichment import enrich_ingredient
 from .models import (
     HouseholdMember, HouseholdSettings, ShoppingList, ShoppingListItem, Recipe,
     HouseholdTaskDefinition, HouseholdTaskInstance, HouseholdTaskEvent,
@@ -73,7 +72,7 @@ class IngredientSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Ingredient
-        fields = ('id', 'name', 'default_excluded_from_shopping_list', 'category', 'preferred_unit', 'aliases', 'recipe_count')
+        fields = ('id', 'name', 'kind', 'default_excluded_from_shopping_list', 'category', 'preferred_unit', 'aliases', 'recipe_count')
 
     def validate_name(self, value):
         value = value.strip()
@@ -159,21 +158,26 @@ class IngredientCategorySerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('A category with this name already exists.')
         return value
 
-def get_or_create_ingredient(name, user):
+def get_or_create_ingredient(name, user, from_recipe=False):
     """Case-insensitive match on the shared catalogue, creating the
     ingredient on the fly if it's new -- this is what lets recipe entry be
     free-text without ending up with "Zwiebel" and "zwiebel" as two rows."""
     name = name.strip()
     existing = Ingredient.objects.filter(name__iexact=name).first()
+    if existing is None:
+        # A spelling merged away earlier (see services/ingredient_merge.py).
+        alias = IngredientAlias.objects.filter(name__iexact=name).select_related('ingredient').first()
+        existing = alias.ingredient if alias else None
     if existing:
+        # Used in a recipe, so whatever the shopping list thought it was, it's an ingredient.
+        if from_recipe and existing.kind != Ingredient.KIND_INGREDIENT:
+            existing.kind = Ingredient.KIND_INGREDIENT
+            existing.save(update_fields=['kind'])
         return existing
-    # A spelling merged away earlier (see services/ingredient_merge.py).
-    alias = IngredientAlias.objects.filter(name__iexact=name).select_related('ingredient').first()
-    if alias:
-        return alias.ingredient
     ingredient = Ingredient.objects.create(name=name, created_by=user, updated_by=user)
-    categorize_ingredient(ingredient)
-    assign_preferred_unit(ingredient)
+    # Category, unit and -- for shopping list entries -- ingredient vs. article,
+    # in one Claude call at most (services/ingredient_enrichment.py).
+    enrich_ingredient(ingredient, ask_kind=not from_recipe)
     return ingredient
 
 class ShoppingListSerializer(serializers.ModelSerializer):
@@ -320,7 +324,7 @@ class RecipeSerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         recipe.ingredients.all().delete()
         for order, line in enumerate(lines):
-            ingredient = get_or_create_ingredient(line['ingredient']['name'], user)
+            ingredient = get_or_create_ingredient(line['ingredient']['name'], user, from_recipe=True)
             RecipeIngredient.objects.create(
                 recipe=recipe, ingredient=ingredient, quantity=line.get('quantity'),
                 unit=line.get('unit'), note=line.get('note', ''), sort_order=order,

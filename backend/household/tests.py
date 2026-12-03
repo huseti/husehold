@@ -3655,24 +3655,99 @@ class IngredientUnitPredictionTests(TestCase):
 
         mock_post.assert_not_called()
 
-    @override_settings(ANTHROPIC_API_KEY='test-key')
-    @patch('household.services.ingredient_units.requests.post')  # same `requests` module: also answers categorization
-    def test_new_ingredients_get_a_unit_when_created(self, mock_post):
-        user = User.objects.create_user(username='tim', password='pw')
-        client = APIClient()
-        client.force_authenticate(user=user)
-        self._reply(mock_post, 'Gramm')
 
-        client.post('/api/ingredients/', {'name': 'Bulgur'}, format='json')
-        client.post('/api/ingredients/', {'name': 'Couscous', 'preferred_unit': self.piece.id}, format='json')
-        client.post('/api/recipes/', {
+class IngredientEnrichmentTests(TestCase):
+    """New catalogue entries get category, unit and kind from at most ONE
+    Claude call (services/ingredient_enrichment.py). The call is mocked."""
+
+    def setUp(self):
+        self.gram = UnitOfMeasure.objects.get(abbreviation_de='g')
+        self.piece = UnitOfMeasure.objects.get(abbreviation_de='Stk')
+        self.user = User.objects.create_user(username='tim', password='pw')
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.shopping_list = ShoppingList.objects.first()
+
+    def _reply(self, mock_post, payload):
+        response = type('R', (), {})()
+        response.raise_for_status = lambda: None
+        response.json = lambda: {
+            'content': [{'type': 'thinking', 'thinking': ''}, {'type': 'text', 'text': json.dumps(payload)}],
+            'usage': {'input_tokens': 10, 'output_tokens': 5},
+        }
+        mock_post.return_value = response
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_enrichment.requests.post')
+    def test_a_new_shopping_item_costs_one_call_for_category_unit_and_kind(self, mock_post):
+        self._reply(mock_post, {'category': 'Drogerie & Haushalt', 'unit': 'Packung', 'kind': 'article'})
+
+        self.client.post('/api/shopping/', {'shopping_list': self.shopping_list.id, 'title': 'Spülmaschinentabs'}, format='json')
+
+        self.assertEqual(mock_post.call_count, 1)
+        ingredient = Ingredient.objects.get(name='Spülmaschinentabs')
+        self.assertEqual((ingredient.kind, ingredient.category.name_de, ingredient.preferred_unit.name_de),
+                         ('article', 'Drogerie & Haushalt', 'Packung'))
+        self.assertIn('"kind"', mock_post.call_args.kwargs['json']['messages'][0]['content'])
+        self.assertEqual(ApiUsageRecord.objects.filter(feature='ingredient_enrichment').count(), 1)
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_enrichment.requests.post')
+    def test_recipe_ingredients_are_never_asked_for_their_kind(self, mock_post):
+        self._reply(mock_post, {'category': 'Konserven & Trockenwaren', 'unit': 'Gramm'})
+
+        self.client.post('/api/recipes/', {
             'title': 'Salat', 'servings': 2, 'ingredients': [{'ingredient_name': 'Quinoa', 'quantity': 100}],
         }, format='json')
 
-        units = dict(Ingredient.objects.values_list('name', 'preferred_unit'))
-        self.assertEqual(units['Bulgur'], self.gram.id)
-        self.assertEqual(units['Couscous'], self.piece.id)  # picked by hand, kept
-        self.assertEqual(units.get('Quinoa'), self.gram.id)
+        quinoa = Ingredient.objects.get(name='Quinoa')
+        self.assertEqual((quinoa.kind, quinoa.preferred_unit), ('ingredient', self.gram))
+        self.assertNotIn('"kind"', mock_post.call_args.kwargs['json']['messages'][0]['content'])
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_enrichment.requests.post')
+    def test_dictionary_category_is_free_and_a_chosen_unit_is_kept(self, mock_post):
+        self._reply(mock_post, {'unit': 'Gramm'})
+
+        self.client.post('/api/ingredients/', {'name': 'Tomaten', 'preferred_unit': self.piece.id}, format='json')
+
+        tomatoes = Ingredient.objects.get(name='Tomaten')
+        self.assertEqual((tomatoes.category.name_de, tomatoes.preferred_unit), ('Obst & Gemüse', self.piece))
+        mock_post.assert_not_called()  # dictionary hit + unit picked by hand: nothing left to ask
+
+    @override_settings(ANTHROPIC_API_KEY='')
+    def test_an_article_used_in_a_recipe_becomes_an_ingredient(self):
+        Ingredient.objects.create(name='Puderzucker', kind='article')
+
+        self.client.post('/api/recipes/', {
+            'title': 'Waffeln', 'servings': 2, 'ingredients': [{'ingredient_name': 'puderzucker', 'quantity': 10}],
+        }, format='json')
+
+        self.assertEqual(Ingredient.objects.get(name='Puderzucker').kind, 'ingredient')
+
+    @override_settings(ANTHROPIC_API_KEY='')
+    def test_ingredient_list_can_be_filtered_by_kind(self):
+        Ingredient.objects.create(name='Hafer', kind='ingredient')
+        Ingredient.objects.create(name='Handseife', kind='article')
+
+        names = [i['name'] for i in self.client.get('/api/ingredients/', {'kind': 'article'}).data['results']]
+
+        self.assertIn('Handseife', names)
+        self.assertNotIn('Hafer', names)
+
+    @override_settings(ANTHROPIC_API_KEY='test-key')
+    @patch('household.services.ingredient_enrichment.requests.post')
+    def test_classify_command_dry_run_saves_nothing(self, mock_post):
+        Ingredient.objects.create(name='WC-Stein')
+        self._reply(mock_post, {'kind': 'article'})
+
+        out = StringIO()
+        call_command('classify_ingredients', '--dry-run', stdout=out)
+
+        self.assertIn('WC-Stein: ingredient -> article', out.getvalue())
+        self.assertEqual(Ingredient.objects.get(name='WC-Stein').kind, 'ingredient')
+        call_command('classify_ingredients', stdout=StringIO())
+        self.assertEqual(Ingredient.objects.get(name='WC-Stein').kind, 'article')
 
 
 class RecipeImportServiceTests(TestCase):

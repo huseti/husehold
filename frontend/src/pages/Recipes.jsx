@@ -97,7 +97,8 @@ export default function Recipes() {
   };
 
   const loadIngredients = async () => {
-    setIngredients(await fetchAllPages(ingredientService));
+    // Recipe suggestions/matching: real ingredients only, not shopping articles.
+    setIngredients(await fetchAllPages(ingredientService, { kind: 'ingredient' }));
   };
 
   const loadAll = async () => {

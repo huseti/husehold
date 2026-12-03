@@ -4,6 +4,8 @@ import { parseIngredientLine } from '../utils/recipeDisplay';
 import { buildIngredientLookup, preferredUnitUpdate } from '../utils/ingredientMatching';
 import { localizedName, unitLabel } from '../utils/localized';
 import { CloseGlyph } from './icons/uiIcons';
+import { ArrowSquareOut } from '@phosphor-icons/react/dist/csr/ArrowSquareOut';
+import { ingredientCatalogUrl } from '../utils/catalogLinks';
 import { pillStyle } from '../utils/colorContrast';
 
 const emptyLine = () => ({ quantity: '', unit: '', unitAuto: false, name: '', note: '' });
@@ -253,6 +255,22 @@ export default function RecipeForm({ recipe, draft, units, categories, labels, i
                 onChange={(e) => updateLine(index, 'note', e.target.value)}
                 className={`w-36 ${inputClass}`}
               />
+              {(() => {
+                // Known catalogue ingredient: open it in a new tab, so unsaved edits here stay.
+                const known = lookupIngredient(line.name);
+                return known ? (
+                  <a
+                    href={ingredientCatalogUrl(known.id, known.name)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="icon-btn hover:text-eucalyptus-600"
+                    title={t('recipes.openInCatalog')}
+                    aria-label={t('recipes.openInCatalog')}
+                  >
+                    <ArrowSquareOut weight="bold" size="1em" aria-hidden="true" />
+                  </a>
+                ) : <span className="icon-btn invisible" aria-hidden="true" />;
+              })()}
               <button type="button" onClick={() => removeLine(index)} className="icon-btn hover:text-red-600" aria-label={t('recipes.removeLine')}><CloseGlyph /></button>
             </div>
           ))}
