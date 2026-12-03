@@ -66,7 +66,10 @@ def resolve_unit(unit=None, new_unit_name=''):
     return existing or UnitOfMeasure.objects.create(name_de=name)
 
 
-def _add_alias(ingredient, name):
+def add_alias(ingredient, name):
+    """Records `name` as another spelling of `ingredient` (also used when an
+    ingredient is renamed by hand). No-op for an empty name or the ingredient's
+    own name; takes the spelling away from any other ingredient."""
     name = (name or '').strip()
     if not name or name.lower() == ingredient.name.lower():
         return
@@ -143,5 +146,5 @@ def merge_ingredients(keep, members, name=None, preferred_unit=..., preferred_ne
     keep.aliases.filter(name__iexact=keep.name).delete()
     IngredientAlias.objects.filter(name__iexact=keep.name).delete()
     for old_name in old_names:
-        _add_alias(keep, old_name)
+        add_alias(keep, old_name)
     return keep

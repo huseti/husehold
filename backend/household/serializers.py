@@ -3,6 +3,7 @@ from rest_framework import serializers
 from django.contrib.auth.models import User
 from .services.cooking_tasks import get_cooking_entry, leftovers_out_of_order, slot
 from .services.ingredient_enrichment import enrich_ingredient
+from .services.ingredient_merge import add_alias
 from .models import (
     HouseholdMember, HouseholdSettings, ShoppingList, ShoppingListItem, Recipe,
     HouseholdTaskDefinition, HouseholdTaskInstance, HouseholdTaskEvent,
@@ -87,9 +88,15 @@ class IngredientSerializer(serializers.ModelSerializer):
         return value
 
     def update(self, instance, validated_data):
+        old_name = instance.name
         instance = super().update(instance, validated_data)
         # Renamed to one of its own aliases: the name is now the real one.
         instance.aliases.filter(name__iexact=instance.name).delete()
+        # The old name stays findable as an alias -- like after a merge -- so
+        # step text mentioning it is still highlighted and typing it again
+        # (or a recipe import) links here instead of creating a duplicate.
+        # A typo nobody wants to keep can be removed with the alias's x.
+        add_alias(instance, old_name)
         return instance
 
 class IngredientMergeMemberSerializer(serializers.Serializer):

@@ -4547,14 +4547,44 @@ class IngredientMergeTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
-    def test_renaming_to_own_alias_drops_that_alias(self):
+    def test_renaming_to_own_alias_swaps_name_and_alias(self):
         keep = Ingredient.objects.create(name='Zwiebel')
         IngredientAlias.objects.create(ingredient=keep, name='Zwiebeln')
 
         response = self.client.patch(f'/api/ingredients/{keep.id}/', {'name': 'Zwiebeln'}, format='json')
 
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(keep.aliases.exists())
+        self.assertEqual([a.name for a in keep.aliases.all()], ['Zwiebel'])
+
+    def test_renaming_keeps_the_old_name_as_alias(self):
+        tomatoes = Ingredient.objects.create(name='Tomaten')
+        self._line(tomatoes)
+
+        self.client.patch(f'/api/ingredients/{tomatoes.id}/', {'name': 'Strauchtomaten'}, format='json')
+        recipe = self.client.get(f'/api/recipes/{self.recipe.id}/').data
+
+        self.assertEqual([a.name for a in tomatoes.aliases.all()], ['Tomaten'])
+        self.assertEqual(recipe['ingredients'][0]['ingredient_name'], 'Strauchtomaten')  # renamed in every recipe
+        self.assertIn('Tomaten', recipe['ingredients'][0]['ingredient_aliases'])  # still highlighted in step text
+
+    def test_changing_only_the_case_adds_no_alias(self):
+        onion = Ingredient.objects.create(name='zwiebel')
+
+        self.client.patch(f'/api/ingredients/{onion.id}/', {'name': 'Zwiebel'}, format='json')
+
+        self.assertFalse(onion.aliases.exists())
+
+    @override_settings(ANTHROPIC_API_KEY='')
+    def test_the_old_name_still_finds_the_renamed_ingredient(self):
+        tomatoes = Ingredient.objects.create(name='Tomaten')
+        self.client.patch(f'/api/ingredients/{tomatoes.id}/', {'name': 'Strauchtomaten'}, format='json')
+
+        self.client.post('/api/recipes/', {
+            'title': 'Salat', 'servings': 2, 'ingredients': [{'ingredient_name': 'tomaten', 'quantity': 2}],
+        }, format='json')
+
+        self.assertFalse(Ingredient.objects.filter(name__iexact='tomaten').exists())  # no duplicate created
+        self.assertEqual(RecipeIngredient.objects.filter(ingredient=tomatoes).count(), 1)
 
     def test_ingredient_list_includes_preferred_unit_aliases_and_recipe_count_and_searches_aliases(self):
         keep = Ingredient.objects.create(name='Knoblauch', preferred_unit=self.clove)
